@@ -1,9 +1,10 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// Question: Erguer o labirinto a pé, enquanto os brutos abrem brechas nele, rende 10 ondas de planejamento tenso e gostoso?
-// Date: 2026-12-12
+// Question: Erguer o labirinto enquanto o herói luta na trilha, fase após fase, rende um herói que dá gosto evoluir?
+// Date: 2026-12-13
 // A arte do jogo, toda desenhada em código: paleta em rampas, um rasterizador de pixels (formas,
 // contorno escuro de 1 px, sombra e brilho com a luz vinda do alto à esquerda) e cada figura,
-// torre, ícone e cenário. Nada vem de arquivo de imagem.
+// torre, ícone e cenário, e o chão de cada fase (bioma, estrada, água, rochas, portais e muralha).
+// Nada vem de arquivo de imagem.
 'use strict';
 
 // ---- Medidas do campo (as regras e a tela usam as mesmas) ------------------------------------
@@ -408,7 +409,7 @@ function ruina(acento) {
   return s.contorno();
 }
 
-// ---- Inimigos e o mestre de obras (olham para a direita; o espelho olha para a esquerda) -----
+// ---- Inimigos e o herói (olham para a direita; o espelho olha para a esquerda) -----
 function figGoblin(q, ataca) {
   const s = new Spr(32, 32);
   const bob = q % 2 ? -1 : 0, pe = [-1, 0, 1, 0][q];
@@ -550,7 +551,7 @@ function figOgro(q, ataca) {
   bola(s, 37, 27 + bob, 4, 6, 'ogro', 1);
   return s.contorno();
 }
-// ---- O mestre de obras: a raça, o nível e as duas especialidades mudam a figura -----------------
+// ---- O herói: a raça, o nível e as duas especialidades mudam a figura -----------------
 // Nível 1: roupa de obra e capacete laranja. Nível 2: o equipamento da especialidade de construção.
 // Nível 3: a roupa, o chapéu e a arma da especialidade de guerra. Nível 4: armadura e capa.
 // Nível 5: detalhes dourados e o enfeite de cada classe (a luz em volta fica na tela).
@@ -653,7 +654,7 @@ function figHeroi(q, pose, L) {
   s.ret(16 - R.larg, 21 + y, R.larg * 2, 1, cinto);
   s.px(17 - R.larg, 22 + y, 'pedra3'); s.px(14 + R.larg, 22 + y, glorioso ? 'ouro3' : 'ouro2');
   if (g === 'guerreiro' && !ataca) s.lin(12, 21 + ym, 9, 27, 'terra1'); // a bainha na cintura
-  if (g === 'clerigo') { s.lin(11, 21 + ym, 10, 25 + ym, 'terra2'); bola(s, 10, 26 + ym, 1.6, 1.6, 'pedra', 3); } // a maça
+  if (g === 'clerigo' && !ataca) { s.lin(11, 21 + ym, 10, 25 + ym, 'terra2'); bola(s, 10, 26 + ym, 1.6, 1.6, 'pedra', 3); } // a maça
   // 4. a cabeça
   if (L.raca === 'elfo') { s.ret(12, 9 + y, 3, 9, 'ouro3'); s.ret(12, 9 + y, 1, 9, 'ouro2'); }
   bola(s, 16, 11 + y, 4, 4, R.pele, R.tom);
@@ -708,6 +709,10 @@ function figHeroi(q, pose, L) {
     s.lin(23, 9 + y, 25, 13 + y, 'terra2'); s.lin(25, 13 + y, 25, 21 + y, 'terra2'); s.lin(25, 21 + y, 23, 25 + y, 'terra2');
     s.lin(23, 9 + y, 20, 17 + y, 'osso2'); s.lin(20, 17 + y, 23, 25 + y, 'osso2');
     s.lin(19, 17 + y, 28, 17 + y, 'terra3'); s.px(29, 17 + y, 'pedra4');
+  } else if (ataca && g === 'clerigo') { // a maça no alto
+    s.lin(21, 17 + y, 25, 9 + y, 'terra2'); s.lin(22, 17 + y, 26, 9 + y, 'terra1');
+    bola(s, 26, 7.5 + y, 2.6, 2.6, glorioso ? 'ouro' : 'pedra', 3);
+    s.px(25, 5 + y, glorioso ? 'ouro4' : 'pedra4'); s.px(28, 7 + y, glorioso ? 'ouro2' : 'pedra2');
   } else if (ataca && g === 'mago') {
     s.lin(21, 26, 24, 5 + y, 'terra2');
     bola(s, 24.5, 4 + y, 2.4, 2.4, glorioso ? 'ouro' : 'gelo', 3);
@@ -754,21 +759,46 @@ function arvore(v) {
   bola(s, 16, 12, 5, 4, 'musgo', 4, false);
   return s.contorno();
 }
-function pinheiro() {
+/** O pinheiro; com neve, cada andar ganha a borda branca. */
+function pinheiro(neve) {
   const s = new Spr(28, 48);
   s.ret(13, 38, 3, 8, 'terra1');
   for (let i = 0; i < 4; i++) {
     const y = 8 + i * 8, l = 5 + i * 2.5;
     s.poli([[14, y - 6], [14 + l + 1, y + 6], [14 - l, y + 6]], 'musgo2');
     s.poli([[14, y - 6], [14 + l + 1, y + 6], [14, y + 6]], 'musgo1');
-    s.lin(14 - l + 1, y + 5, 13, y - 4, 'musgo3');
+    s.lin(14 - l + 1, y + 5, 13, y - 4, neve ? 'pedra4' : 'musgo3');
+    if (neve) { s.ret(Math.round(14 - l), y + 5, Math.round(l * 2) + 1, 1, 'pedra4'); s.lin(14 - l + 2, y + 4, 13, y - 3, 'gelo4'); }
   }
+  if (neve) { s.px(14, 2, 'gelo4'); s.px(13, 3, 'gelo4'); s.px(14, 3, 'pedra4'); }
+  return s.contorno();
+}
+/** A árvore seca do pântano e do covil: tronco e galhos tortos, sem folha. */
+function arvoreSeca(v) {
+  const s = new Spr(32, 48), o = v % 2;
+  s.ret(14, 22, 4, 24, 'terra1'); s.ret(14, 22, 1, 24, 'terra2'); s.px(13, 45, 'terra0'); s.px(18, 45, 'terra0');
+  s.lin(15, 30, 7, 20, 'terra1'); s.lin(16, 30, 8, 20, 'terra1');
+  s.lin(17, 26, 25 - o, 14, 'terra1'); s.lin(17, 27, 26 - o, 15, 'terra1');
+  s.lin(15, 22, 12, 9, 'terra1'); s.lin(16, 22, 13, 9, 'terra2');
+  s.lin(7, 20, 4, 16, 'terra1'); s.lin(25 - o, 14, 28, 9, 'terra1'); s.lin(12, 9, 10, 5, 'terra1');
+  s.lin(20, 21, 23, 24 + o, 'terra1');
   return s.contorno();
 }
 function arbusto() {
   const s = new Spr(22, 14);
   bola(s, 8, 8, 6, 5, 'grama', 2); bola(s, 14, 9, 6, 4.5, 'grama', 1); bola(s, 11, 5, 4, 3.5, 'grama', 3);
   s.px(7, 6, 'verm3'); s.px(15, 8, 'verm3');
+  return s.contorno();
+}
+/** A rocha que fecha uma casa (32 × 32): ninguém pisa nem constrói ali. Com neve, ganha o topo branco. */
+function rocha(v, rampa, neve) {
+  const s = new Spr(32, 32), o = v % 3;
+  bola(s, 16, 20, 13 - (o === 1 ? 1 : 0), 9, rampa, 2);
+  bola(s, 9 + o, 22, 6, 5, rampa, 1);
+  bola(s, 20 - o, 14, 8, 7, rampa, 3);
+  if (o !== 2) bola(s, 24, 22, 5, 4, rampa, 2);
+  s.lin(14 + o, 12, 17 + o, 20, rampa + '1'); s.lin(17 + o, 20, 15 + o, 26, rampa + '1');
+  if (neve) { bola(s, 19 - o, 9, 7, 2.5, 'pedra', 4, false); s.ret(12 - o, 10, 13, 2, 'gelo4'); s.ret(5 + o, 17, 6, 1, 'pedra4'); }
   return s.contorno();
 }
 /** O portal de pedra rúnica (48 × 32): arco, pilares e as posições das seis runas. */
@@ -813,9 +843,9 @@ function redemoinho(f, aceso) {
   }
   return s;
 }
-/** A muralha do castelo na última linha do campo, com o portão no meio (352 × 32). */
-function muralha() {
-  const w = COLS * TAM, s = new Spr(w, 32), gx = 5 * TAM;
+/** A muralha do castelo na última linha do campo, com o portão na coluna `gc` (352 × 32). */
+function muralha(gc) {
+  const w = COLS * TAM, s = new Spr(w, 32), gx = gc * TAM;
   parede(s, 0, 6, w, 26, 'pedra', 2);
   s.ret(0, 3, w, 3, 'pedra3'); s.ret(0, 5, w, 1, 'pedra1');
   for (let x = 2; x < w - 4; x += 10) { s.ret(x, 0, 6, 4, 'pedra3'); s.ret(x, 0, 6, 1, 'pedra4'); s.ret(x + 5, 1, 1, 3, 'pedra2'); }
@@ -826,7 +856,8 @@ function muralha() {
   for (let x = gx + 6; x < gx + 26; x += 4) s.ret(x, 7, 1, 7, 'pedra1');
   s.ret(gx + 5, 10, 22, 1, 'pedra1');
   s.ret(gx + 2, 14, 3, 18, 'terra2'); s.ret(gx + 27, 14, 3, 18, 'terra1');
-  for (const bx of [58, 286]) {
+  const livres = [58, 122, 230, 286].filter(bx => bx + 12 < gx - 30 || bx > gx + TAM + 30); // janelas longe do portão
+  for (const bx of livres.length > 2 ? [livres[0], livres[livres.length - 1]] : livres) {
     s.ret(bx, 6, 12, 15, 'gelo1'); s.ret(bx, 6, 2, 15, 'gelo2'); s.ret(bx + 10, 6, 2, 15, 'gelo0');
     s.px(bx + 5, 20, 0); s.px(bx + 6, 20, 0); s.px(bx + 5, 19, 0); s.px(bx + 6, 19, 0);
     s.ret(bx + 4, 10, 4, 4, 'ouro2'); s.px(bx + 5, 11, 'ouro3');
@@ -1034,90 +1065,245 @@ function gerarArte() {
   A.inimigos.morcego.ataca = A.inimigos.morcego.anda;
   A.mestre = arteHeroi({ raca: 'humano', nivel: 1 });
   A.arvores = [0, 1, 2].map(v => arvore(v).canvas('n'));
-  A.pinheiro = pinheiro().canvas('n');
+  A.pinheiro = pinheiro(false).canvas('n');
+  A.pinheiroNevado = pinheiro(true).canvas('n');
+  A.secas = [0, 1].map(v => arvoreSeca(v).canvas('n'));
   A.arbusto = arbusto().canvas('n');
   const p = portal();
   A.portal = p.spr.canvas('n'); A.runas = p.runas;
   A.redemoinho = [0, 1, 2, 3].map(f => redemoinho(f, false).canvas('n'));
   A.redemoinhoAceso = [0, 1, 2, 3].map(f => redemoinho(f, true).canvas('n'));
-  A.muralha = muralha().canvas('n');
+  A.muralha = muralha(5).canvas('n'); // a da prancha de figuras; cada fase desenha a sua
   for (const [nome, mapa] of Object.entries(MAPAS_ICONE)) A.icones[nome] = icone(mapa, CORES_ICONE).canvas('n');
   return A;
 }
 const ARTE = gerarArte();
 
-// ---- O chão: clareira, estrada de terra, flores e a floresta em volta (gerado uma vez) ---------------
-function gerarFundo() {
-  const cv = document.createElement('canvas'); cv.width = 640; cv.height = 384;
-  const g = cv.getContext('2d'), im = g.createImageData(640, 384), d = im.data;
+// ---- Os mapas das fases (TABELAS.FASES) ---------------------------------------------------------
+// Lidos aqui porque o chão de cada fase é desenhado daqui; jogo.js usa a mesma leitura.
+/** As casas especiais de um mapa: os portais (linha 0), o portão (última linha) e as casas
+ *  fechadas das linhas do meio (1 rocha, 2 água), num vetor de COLS × LINHAS. */
+function lerMapa(def) {
+  const portais = [], bloq = new Array(COLS * LINHAS).fill(0);
+  let portao = [5, LINHAS - 1];
+  (def.mapa || []).forEach((linha, l) => {
+    for (let c = 0; c < COLS; c++) {
+      const ch = linha[c] || '.';
+      if (l === 0) { if (ch === 'P') portais.push([c, 0]); }
+      else if (l === LINHAS - 1) { if (ch === 'G') portao = [c, l]; }
+      else if (l < LINHAS - 1 && ch === 'r') bloq[l * COLS + c] = 1;
+      else if (l < LINHAS - 1 && ch === 'w') bloq[l * COLS + c] = 2;
+    }
+  });
+  if (!portais.length) portais.push([5, 0]);
+  return { portais, portao, bloq };
+}
+/** A trilha mais curta de um portal ao portão, sem torres: a estrada que o chão desenha. */
+function trilhaLivre(m, p) {
+  const livre = (c, l) => (c >= 0 && c < COLS && l >= 1 && l <= LINHAS - 2 && !m.bloq[l * COLS + c]) ||
+    (l === 0 && c === p[0]) || (c === m.portao[0] && l === m.portao[1]);
+  const d = new Array(COLS * LINHAS).fill(-1), g = m.portao[1] * COLS + m.portao[0], fila = [g];
+  d[g] = 0;
+  for (let k = 0; k < fila.length; k++) {
+    const i = fila[k], c = i % COLS, l = (i - c) / COLS;
+    for (const [dc, dl] of [[0, 1], [-1, 0], [1, 0], [0, -1]]) {
+      const nc = c + dc, nl = l + dl;
+      if (!livre(nc, nl) || d[nl * COLS + nc] >= 0) continue;
+      d[nl * COLS + nc] = d[i] + 1; fila.push(nl * COLS + nc);
+    }
+  }
+  const pts = [[p[0] + 0.5, 0]];
+  let c = p[0], l = 0, dir = [0, 1];
+  for (let guarda = 0; guarda < 200 && d[l * COLS + c] > 0; guarda++) {
+    let prox = null;
+    for (const [dc, dl] of [dir, [0, 1], [-1, 0], [1, 0], [0, -1]]) {
+      const nc = c + dc, nl = l + dl;
+      if (livre(nc, nl) && d[nl * COLS + nc] >= 0 && d[nl * COLS + nc] < d[l * COLS + c]) { prox = [dc, dl]; break; }
+    }
+    if (!prox) break;
+    c += prox[0]; l += prox[1]; dir = prox;
+    pts.push([c + 0.5, l + 0.5]);
+  }
+  return pts;
+}
+/** Cantos arredondados (Chaikin): a estrada faz curva em vez de degrau. */
+function suavizar(pts, vezes) {
+  for (let v = 0; v < vezes; v++) {
+    const out = [pts[0]];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
+      out.push([ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25], [ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75]);
+    }
+    out.push(pts[pts.length - 1]);
+    pts = out;
+  }
+  return pts;
+}
+
+// ---- Os biomas: as cores do chão, da estrada, da água e do mato de cada fase --------------------------
+const BIOMAS = {
+  clareira: { chao: ['grama1', 'grama2', 'grama3'], estrada: ['terra1', 'terra2', 'terra3'], fora: ['musgo0', 'musgo1', 'musgo2'],
+    agua: ['gelo0', 'gelo1', 'gelo2', 'gelo3'], margem: ['terra2', 'terra3'], rocha: 'pedra', mata: 'folhas', enfeite: 'flores',
+    tufo: ['grama0', 'grama3', 'grama4'], marca: 'rgba(20, 30, 18, 0.45)' },
+  vau: { chao: ['grama1', 'grama2', 'grama3'], estrada: ['terra1', 'terra2', 'terra3'], fora: ['musgo0', 'musgo1', 'musgo2'],
+    agua: ['gelo0', 'gelo1', 'gelo2', 'gelo3'], margem: ['terra3', 'terra4'], rocha: 'pedra', mata: 'folhas', enfeite: 'flores',
+    tufo: ['grama0', 'grama3', 'grama4'], marca: 'rgba(20, 30, 18, 0.45)' },
+  pedreira: { chao: ['oliva1', 'oliva2', 'grama2'], estrada: ['pedra1', 'pedra2', 'pedra3'], fora: ['pedra0', 'musgo1', 'pedra1'],
+    agua: ['gelo0', 'gelo1', 'gelo2', 'gelo3'], margem: ['pedra2', 'pedra3'], rocha: 'pedra', mata: 'pinhos', enfeite: 'cascalho',
+    tufo: ['oliva0', 'oliva2', 'oliva3'], marca: 'rgba(30, 28, 18, 0.45)' },
+  pantano: { chao: ['musgo2', 'musgo3', 'oliva1'], estrada: ['terra0', 'terra1', 'oliva0'], fora: ['musgo0', 'musgo0', 'musgo1'],
+    agua: ['musgo0', 'oliva0', 'musgo1', 'oliva1'], margem: ['oliva0', 'terra1'], rocha: 'pedra', mata: 'pantano', enfeite: 'juncos',
+    tufo: ['musgo1', 'musgo4', 'grama3'], marca: 'rgba(10, 20, 12, 0.5)' },
+  neve: { chao: ['pedra3', 'pedra4', 'gelo4'], estrada: ['pedra2', 'terra2', 'pedra3'], fora: ['pedra2', 'pedra3', 'pedra4'],
+    agua: ['gelo1', 'gelo2', 'gelo3', 'gelo4'], margem: ['pedra4', 'gelo4'], rocha: 'pedra', neve: true, mata: 'neve', enfeite: 'neve',
+    tufo: ['pedra2', 'pedra3', 'pedra3'], marca: 'rgba(53, 58, 76, 0.35)' },
+  covil: { chao: ['pelo1', 'pelo2', 'ogro1'], estrada: ['terra0', 'ogro0', 'terra1'], fora: ['ui0', 'pelo0', 'roxo0'],
+    agua: ['roxo0', 'roxo1', 'roxo2', 'roxo3'], margem: ['pelo1', 'pelo2'], rocha: 'pelo', mata: 'seca', enfeite: 'ossos',
+    tufo: ['pelo0', 'pelo3', 'pelo2'], marca: 'rgba(12, 8, 18, 0.45)' },
+};
+
+// ---- O chão de uma fase: bioma, estrada até o portão, água, rochas, mato, portais e muralha ----------
+/** O fundo da fase n (640 × 384), gerado uma vez e guardado. */
+function gerarFundo(n) {
+  const def = TABELAS.FASES[n] || TABELAS.FASES[0], B = BIOMAS[def.bioma] || BIOMAS.clareira, m = lerMapa(def);
+  const LW = 640, LH = 384;
+  const cv = document.createElement('canvas'); cv.width = LW; cv.height = LH;
+  const g = cv.getContext('2d'), im = g.createImageData(LW, LH), d = im.data;
   const rgb = nome => PALETA_RGB[COR[nome]];
-  const estradaX = CAMPO_X + 5.5 * TAM;
-  for (let y = 0; y < 384; y++) for (let x = 0; x < 640; x++) {
-    const naClareira = x >= CAMPO_X && x < CAMPO_X + COLS * TAM && (y >= TAM || (x >= CAMPO_X + 3 * TAM && x < CAMPO_X + 8 * TAM));
+  const perto = x => m.portais.some(p => x >= CAMPO_X + (p[0] - 2) * TAM && x < CAMPO_X + (p[0] + 3) * TAM); // a abertura do bosque no alto
+  const celula = (x, y) => [Math.floor((x - CAMPO_X) / TAM), Math.floor(y / TAM)];
+  const tipoCasa = (c, l) => (c < 0 || c >= COLS || l < 1 || l > LINHAS - 2) ? 0 : m.bloq[l * COLS + c];
+  // a estrada: a distância de cada pixel até as trilhas livres, desenhadas segmento a segmento
+  const dEst = new Float32Array(LW * LH).fill(99);
+  for (const p of m.portais) {
+    const pts = suavizar(trilhaLivre(m, p), 2).map(([x, y]) => [CAMPO_X + x * TAM, y * TAM]);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[i + 1], vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1;
+      for (let y = Math.max(0, Math.floor(Math.min(ay, by) - 16)); y <= Math.min(LH - 1, Math.ceil(Math.max(ay, by) + 16)); y++)
+        for (let x = Math.max(0, Math.floor(Math.min(ax, bx) - 16)); x <= Math.min(LW - 1, Math.ceil(Math.max(ax, bx) + 16)); x++) {
+          const t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2));
+          const dd = Math.hypot(x - ax - vx * t, y - ay - vy * t), k = y * LW + x;
+          if (dd < dEst[k]) dEst[k] = dd;
+        }
+    }
+  }
+  for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) {
+    const naClareira = x >= CAMPO_X && x < CAMPO_X + COLS * TAM && (y >= TAM || perto(x));
+    const k = y * LW + x;
     let c;
     if (naClareira) {
       const v = 0.55 * ruido(x, y, 16, 1) + 0.3 * ruido(x, y, 6, 2) + 0.15 * hash2(x, y, 3);
-      c = v < 0.33 ? 'grama1' : v > 0.71 ? 'grama3' : 'grama2';
-      const hw = 11 + 3 * ruido(0, y, 24, 7), dx = Math.abs(x - estradaX);
-      if (dx < hw - 1.5) {
+      c = v < 0.33 ? B.chao[0] : v > 0.71 ? B.chao[2] : B.chao[1];
+      const hw = 10 + 3 * ruido(x, y, 24, 7), de = dEst[k];
+      if (de < hw - 1.5) {
         const v2 = 0.6 * ruido(x, y, 8, 4) + 0.4 * hash2(x, y, 5);
-        c = v2 < 0.3 ? 'terra1' : v2 > 0.78 ? 'terra3' : 'terra2';
-        if (Math.abs(dx - 5) < 0.8 && hash2(x, y, 6) < 0.7) c = 'terra1';
-      } else if (dx < hw) c = hash2(x, y, 8) < 0.5 ? 'grama1' : 'terra1';
-    } else {
-      const v = ruido(x, y, 10, 11) * 0.7 + hash2(x, y, 12) * 0.3;
-      c = v < 0.35 ? 'musgo0' : v > 0.7 ? 'musgo2' : 'musgo1';
-    }
-    const k = (y * 640 + x) * 4, cor = rgb(c);
-    d[k] = cor[0]; d[k + 1] = cor[1]; d[k + 2] = cor[2]; d[k + 3] = 255;
-  }
-  g.putImageData(im, 0, 0);
-  // tufos, flores e pedrinhas na clareira, longe da estrada
-  const px = (x, y, nome) => { g.fillStyle = hexa(nome.slice(0, -1), +nome.slice(-1)); g.fillRect(x, y, 1, 1); };
-  for (let l = 1; l <= LINHAS - 2; l++) for (let cc = 0; cc < COLS; cc++) {
-    const x0 = CAMPO_X + cc * TAM, y0 = l * TAM;
-    for (let i = 0; i < 7; i++) {
-      const x = x0 + 2 + Math.floor(hash2(cc * 17 + i, l * 31, 21) * 28), y = y0 + 3 + Math.floor(hash2(cc * 13 + i, l * 7, 22) * 27);
-      if (Math.abs(x - estradaX) < 15) continue;
-      px(x, y, 'grama0'); px(x - 1, y - 1, 'grama3'); px(x + 1, y - 1, 'grama3'); px(x, y - 2, 'grama4');
-    }
-    const h = hash2(cc, l, 23);
-    if (h < 0.35) {
-      const x = x0 + 6 + Math.floor(hash2(cc, l, 24) * 20), y = y0 + 6 + Math.floor(hash2(cc, l, 25) * 20);
-      if (Math.abs(x - estradaX) > 15) {
-        const pet = h < 0.18 ? 'osso3' : 'ouro3';
-        for (const [fx, fy] of [[0, 0], [5, 3], [2, 6]].slice(0, 1 + Math.floor(h * 8) % 3)) {
-          px(x + fx - 1, y + fy, pet); px(x + fx + 1, y + fy, pet); px(x + fx, y + fy - 1, pet); px(x + fx, y + fy + 1, pet); px(x + fx, y + fy, 'ouro2');
+        c = v2 < 0.3 ? B.estrada[0] : v2 > 0.78 ? B.estrada[2] : B.estrada[1];
+        if (Math.abs(de - 5) < 0.8 && hash2(x, y, 6) < 0.7) c = B.estrada[0];
+      } else if (de < hw) c = hash2(x, y, 8) < 0.5 ? B.chao[0] : B.estrada[0];
+      const [cc, ll] = celula(x, y);
+      if (tipoCasa(cc, ll) === 2) { // a água, com a margem onde a casa vizinha é chão
+        const fx = x - CAMPO_X - cc * TAM, fy = y - ll * TAM, borda = 2 + Math.floor(2 * ruido(x, y, 5, 54));
+        const seco = (dc, dl) => tipoCasa(cc + dc, ll + dl) !== 2;
+        const margem = (seco(-1, 0) && fx < borda) || (seco(1, 0) && fx >= TAM - borda) || (seco(0, -1) && fy < borda) || (seco(0, 1) && fy >= TAM - borda);
+        if (margem) c = hash2(x, y, 55) < 0.5 ? B.margem[0] : B.margem[1];
+        else {
+          const w = 0.6 * ruido(x, y * 3, 14, 51) + 0.4 * ruido(x + y, y, 5, 52);
+          c = w < 0.35 ? B.agua[0] : w < 0.6 ? B.agua[1] : w < 0.86 ? B.agua[2] : B.agua[3];
+          if (seco(0, -1) && fy >= borda && fy < borda + 2) c = B.agua[0]; // a sombra da margem de cima
+          if (hash2(x >> 1, y, 53) > 0.985) c = B.agua[3];
         }
       }
-    } else if (h > 0.88) {
-      const x = x0 + 8 + Math.floor(hash2(cc, l, 26) * 16), y = y0 + 8 + Math.floor(hash2(cc, l, 27) * 16);
-      px(x, y, 'pedra3'); px(x + 1, y, 'pedra2'); px(x, y + 1, 'pedra2'); px(x + 1, y + 1, 'pedra1'); px(x + 2, y + 1, 'contorno0'); px(x, y + 2, 'contorno0'); px(x + 1, y + 2, 'contorno0');
+    } else {
+      const v = ruido(x, y, 10, 11) * 0.7 + hash2(x, y, 12) * 0.3;
+      c = v < 0.35 ? B.fora[0] : v > 0.7 ? B.fora[2] : B.fora[1];
+    }
+    const cor = rgb(c);
+    d[k * 4] = cor[0]; d[k * 4 + 1] = cor[1]; d[k * 4 + 2] = cor[2]; d[k * 4 + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  // enfeites nas casas livres, longe da estrada
+  const px = (x, y, nome) => { g.fillStyle = hexa(nome.slice(0, -1), +nome.slice(-1)); g.fillRect(x, y, 1, 1); };
+  const longe = (x, y) => x >= 0 && y >= 0 && x < LW && y < LH && dEst[y * LW + x] > 15;
+  for (let l = 1; l <= LINHAS - 2; l++) for (let cc = 0; cc < COLS; cc++) {
+    if (tipoCasa(cc, l)) continue;
+    const x0 = CAMPO_X + cc * TAM, y0 = l * TAM;
+    const nTufos = B.enfeite === 'neve' ? 2 : 7;
+    for (let i = 0; i < nTufos; i++) {
+      const x = x0 + 2 + Math.floor(hash2(cc * 17 + i, l * 31, 21) * 28), y = y0 + 3 + Math.floor(hash2(cc * 13 + i, l * 7, 22) * 27);
+      if (!longe(x, y)) continue;
+      px(x, y, B.tufo[0]); px(x - 1, y - 1, B.tufo[1]); px(x + 1, y - 1, B.tufo[1]); px(x, y - 2, B.tufo[2]);
+    }
+    const h = hash2(cc, l, 23), x = x0 + 6 + Math.floor(hash2(cc, l, 24) * 20), y = y0 + 6 + Math.floor(hash2(cc, l, 25) * 20);
+    if (!longe(x, y)) continue;
+    const juntoDaAgua = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => tipoCasa(cc + a, l + b) === 2);
+    if (B.enfeite === 'flores' && h < 0.35) {
+      const pet = h < 0.18 ? 'osso3' : 'ouro3';
+      for (const [fx, fy] of [[0, 0], [5, 3], [2, 6]].slice(0, 1 + Math.floor(h * 8) % 3)) {
+        px(x + fx - 1, y + fy, pet); px(x + fx + 1, y + fy, pet); px(x + fx, y + fy - 1, pet); px(x + fx, y + fy + 1, pet); px(x + fx, y + fy, 'ouro2');
+      }
+    } else if (B.enfeite === 'juncos' && (juntoDaAgua || h < 0.3)) {
+      for (let j = 0; j < 4; j++) {
+        const jx = x + j * 3 - 4, alt = 4 + Math.floor(hash2(cc + j, l, 28) * 4);
+        for (let k = 0; k < alt; k++) px(jx, y - k, k < alt - 1 ? 'musgo3' : 'terra2');
+      }
+    } else if (B.enfeite === 'ossos' && h < 0.4) {
+      px(x, y, 'osso3'); px(x + 1, y, 'osso2'); px(x + 2, y, 'osso2'); px(x + 3, y, 'osso3'); px(x - 1, y - 1, 'osso2'); px(x + 4, y + 1, 'osso2');
+      if (h < 0.15) { px(x + 8, y + 3, 'osso3'); px(x + 9, y + 3, 'osso3'); px(x + 8, y + 4, 'contorno0'); px(x + 10, y + 4, 'contorno0'); px(x + 9, y + 4, 'osso2'); }
+    } else if (B.enfeite === 'neve' && h < 0.5) {
+      px(x, y, 'gelo4'); px(x + 7, y + 4, 'gelo4'); px(x + 3, y + 9, 'pedra2'); px(x + 4, y + 9, 'pedra1');
+    } else if (B.enfeite === 'cascalho' && h < 0.55) {
+      for (let j = 0; j < 4; j++) px(x + Math.floor(hash2(cc, j, 29) * 14), y + Math.floor(hash2(l, j, 30) * 10), j % 2 ? 'pedra2' : 'pedra3');
+    }
+    if (h > 0.88 || (B.enfeite === 'cascalho' && h > 0.7)) { // uma pedrinha
+      const sx = x0 + 8 + Math.floor(hash2(cc, l, 26) * 16), sy = y0 + 8 + Math.floor(hash2(cc, l, 27) * 16);
+      if (longe(sx, sy)) { px(sx, sy, 'pedra3'); px(sx + 1, sy, 'pedra2'); px(sx, sy + 1, 'pedra2'); px(sx + 1, sy + 1, 'pedra1'); px(sx + 2, sy + 1, 'contorno0'); px(sx, sy + 2, 'contorno0'); px(sx + 1, sy + 2, 'contorno0'); }
     }
   }
-  // marcas das casas: um pontinho escuro em cada canto
+  // marcas das casas: um pontinho escuro em cada canto (fora da água)
+  g.fillStyle = B.marca;
   for (let l = 1; l <= LINHAS - 1; l++) for (let cc = 0; cc <= COLS; cc++) {
+    if ([[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([a, b]) => tipoCasa(cc + a, l + b) === 2)) continue;
     const x = CAMPO_X + cc * TAM, y = l * TAM;
-    g.fillStyle = 'rgba(20, 30, 18, 0.45)'; g.fillRect(x - 1, y, 3, 1); g.fillRect(x, y - 1, 1, 3);
+    g.fillRect(x - 1, y, 3, 1); g.fillRect(x, y - 1, 1, 3);
   }
-  // a floresta: árvores atrás de tudo o que não é clareira, de cima para baixo
+  // as rochas, com a sombra embaixo
+  for (let l = 1; l <= LINHAS - 2; l++) for (let cc = 0; cc < COLS; cc++) {
+    if (tipoCasa(cc, l) !== 1) continue;
+    const x = CAMPO_X + cc * TAM, y = l * TAM;
+    g.fillStyle = 'rgba(16, 12, 28, 0.35)'; g.fillRect(x + 4, y + 27, 24, 3); g.fillRect(x + 7, y + 30, 18, 1);
+    g.drawImage(rocha(cc * 7 + l * 3, B.rocha, B.neve).canvas('n'), x, y - 2);
+  }
+  // o mato: árvores atrás de tudo o que não é clareira, de cima para baixo
   const arvores = [];
   for (let y = -6; y < 420; y += 13) for (let x = -14; x < 660; x += 17) {
     const jx = x + Math.floor(hash2(x, y, 31) * 12), jy = y + Math.floor(hash2(x, y, 32) * 8);
-    const dentro = jx > CAMPO_X - 6 && jx < CAMPO_X + COLS * TAM + 6 && (jy > TAM + 4 || (jx > CAMPO_X + 3 * TAM - 8 && jx < CAMPO_X + 8 * TAM + 8 && jy > 18));
+    const dentro = jx > CAMPO_X - 6 && jx < CAMPO_X + COLS * TAM + 6 && (jy > TAM + 4 || (perto(jx) && jy > 18));
     if (dentro) continue;
     if (jy > 346 && jx > CAMPO_X - 20 && jx < CAMPO_X + COLS * TAM + 20) continue;
     arvores.push([jx, jy, hash2(x, y, 33)]);
   }
   arvores.sort((a, b) => a[1] - b[1]);
   for (const [x, y, h] of arvores) {
-    if (h < 0.3) g.drawImage(ARTE.pinheiro, x - 14, y - 46);
-    else g.drawImage(ARTE.arvores[Math.floor(h * 9) % 3], x - 20, y - 46);
+    let img = ARTE.arvores[Math.floor(h * 9) % 3];
+    if (B.mata === 'neve') img = ARTE.pinheiroNevado;
+    else if (B.mata === 'seca') img = h < 0.7 ? ARTE.secas[Math.floor(h * 10) % 2] : ARTE.pinheiro;
+    else if (B.mata === 'pantano') img = h < 0.25 ? ARTE.secas[Math.floor(h * 10) % 2] : ARTE.arvores[Math.floor(h * 9) % 3];
+    else if (h < (B.mata === 'pinhos' ? 0.75 : 0.3)) img = ARTE.pinheiro;
+    g.drawImage(img, x - Math.floor(img.width / 2), y - 46);
   }
-  for (const [x, y] of [[CAMPO_X + 2 * TAM + 14, 30], [CAMPO_X + 8 * TAM + 12, 30], [CAMPO_X + 3 * TAM + 4, 26], [CAMPO_X + 7 * TAM + 6, 24]]) g.drawImage(ARTE.arbusto, x - 11, y - 12);
-  // o portal e a muralha
-  g.drawImage(ARTE.portal, CAMPO_X + 5 * TAM - 8, 0);
-  g.drawImage(ARTE.muralha, CAMPO_X, (LINHAS - 1) * TAM);
+  if (B.mata !== 'neve' && B.mata !== 'seca') {
+    for (const p of m.portais) for (const [dc, dy] of [[-2.56, 30], [3.38, 30], [-1.88, 26], [2.19, 24]]) {
+      const bx = CAMPO_X + (p[0] + dc) * TAM;
+      if (bx > CAMPO_X + 4 && bx < CAMPO_X + COLS * TAM - 4) g.drawImage(ARTE.arbusto, Math.round(bx) - 11, dy - 12);
+    }
+  }
+  // os portais e a muralha com o portão
+  for (const p of m.portais) g.drawImage(ARTE.portal, CAMPO_X + p[0] * TAM - 8, 0);
+  g.drawImage(muralha(m.portao[0]).canvas('n'), CAMPO_X, (LINHAS - 1) * TAM);
   return cv;
 }
-const FUNDO = gerarFundo();
+const _fundos = {};
+/** O fundo de uma fase, gerado na primeira vez que ela aparece. */
+function fundoDaFase(n) { return _fundos[n] || (_fundos[n] = gerarFundo(n)); }
+let FUNDO = fundoDaFase(0); // o fundo da fase em jogo (index.html troca ao começar uma fase)
+

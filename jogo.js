@@ -1,26 +1,22 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// Question: Erguer o labirinto a pé, enquanto os brutos abrem brechas nele, rende 10 ondas de planejamento tenso e gostoso?
-// Date: 2026-12-12
-// As regras: o campo e o labirinto, o mestre de obras e a fila de obras, as torres, os inimigos,
-// as ondas, o ouro e as vidas. Tudo roda no passo fixo de index.html e lê os números de CONFIG
-// (tune.<nome>) e de TABELAS a cada uso. Todo sorteio do jogo passa por rng().
+// Question: Erguer o labirinto enquanto o herói luta na trilha, fase após fase, rende um herói que dá gosto evoluir?
+// Date: 2026-12-13
+// As regras: as fases e seus mapas, o labirinto, as obras, as torres, o herói em campo, os inimigos,
+// as ondas, o ouro e as vidas, e o perfil do herói (experiência, atributos, ofício, classe e estrelas),
+// que fica no navegador de uma fase para a outra. Tudo roda no passo fixo de index.html e lê os
+// números de CONFIG (tune.<nome>) e de TABELAS a cada uso. Todo sorteio do jogo passa por rng().
 'use strict';
 
 const INF = 9999;                 // distância de uma casa sem saída (finita: o estado segue serializável)
-const PORTAL = [5, 0], PORTAO = [5, 11];
 const DIRS = [[0, 1], [-1, 0], [1, 0], [0, -1]];                              // baixo, esquerda, direita, cima
 const ORDEM_DIR = [[0, 1, 2, 3], [1, 0, 2, 3], [2, 0, 1, 3], [3, 0, 1, 2]];   // a direção anterior primeiro
 const ORDEM_TORRES = ['arqueiros', 'catapulta', 'gelo', 'raio', 'guarda', 'santuario'];
-const ONDAS_CAMPANHA = 10;
-const CHAVE_RECORDE = 'pedra-e-flecha.recorde';
+const ATRIBUTOS = ['forca', 'vigor', 'agilidade', 'engenho'];
+const CHAVE_PERFIL = 'pedra-e-flecha.heroi.v1';
 const COR_AVISO = { texto: '#efe6d2', bom: '#b4dc6a', ruim: '#e8704a', ouro: '#f2c14e', gelo: '#a6daff' };
 
 function idx(c, l) { return l * COLS + c; }
 function dentroCampo(c, l) { return c >= 0 && c < COLS && l >= 1 && l <= LINHAS - 2; }
-function ehPortal(c, l) { return c === PORTAL[0] && l === PORTAL[1]; }
-function ehPortao(c, l) { return c === PORTAO[0] && l === PORTAO[1]; }
-/** Casa onde um inimigo pode pisar, sem contar as torres: o campo, o portal e o portão. */
-function chao(c, l) { return dentroCampo(c, l) || ehPortal(c, l) || ehPortao(c, l); }
 function limitar(v, a, b) { return v < a ? a : v > b ? b : v; }
 function preco(v) { return Math.max(1, Math.round(v * tune.custo_torres * multCusto())); }
 
@@ -33,38 +29,139 @@ function rv() {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-// ---- Recorde (fica no navegador) ---------------------------------------------------------
-function lerRecorde() {
-  try { return Number(localStorage.getItem(CHAVE_RECORDE)) || 0; } catch (e) { return 0; }
+// ---- O mapa da fase em jogo (lerMapa fica em arte.js, que desenha o mesmo mapa) ------------------
+let MAPA = null; // { n, def, portais: [[c, 0]...], portao: [c, 11], bloq }
+function montarMapa(n) { MAPA = Object.assign({ n, def: TABELAS.FASES[n] }, lerMapa(TABELAS.FASES[n])); }
+function totalOndas() { return MAPA.def.ondas.length; }
+function ehPortal(c, l) { return l === 0 && MAPA.portais.some(p => p[0] === c); }
+function ehPortao(c, l) { return c === MAPA.portao[0] && l === MAPA.portao[1]; }
+/** A casa do campo fechada por rocha (1) ou água (2); 0 quando é chão. */
+function bloqueio(c, l) { return dentroCampo(c, l) ? MAPA.bloq[idx(c, l)] : 0; }
+/** Casa onde um inimigo pode pisar, sem contar as torres: o campo livre, os portais e o portão. */
+function chao(c, l) { return (dentroCampo(c, l) && !MAPA.bloq[idx(c, l)]) || ehPortal(c, l) || ehPortao(c, l); }
+
+// ---- O perfil do herói: fica no navegador de uma fase para a outra -------------------------------------
+let perfil = null;      // raça, experiência, atributos, ofício, classe, estrelas e recordes de cada fase
+let perfilDemo = false; // um perfil de teste (?nivel= no endereço): nunca vai para o navegador
+function perfilNovo(raca) {
+  return { v: 1, raca: TABELAS.HEROI.racas[raca] ? raca : 'humano', xp: 0, forca: 0, vigor: 0, agilidade: 0, engenho: 0,
+    construcao: '', guerra: '', estrelas: TABELAS.FASES.map(() => 0), recordes: TABELAS.FASES.map(() => 0) };
 }
-function salvarRecorde(n) {
-  if (n <= state.recorde) return;
-  state.recorde = n;
-  try { localStorage.setItem(CHAVE_RECORDE, String(n)); } catch (e) { /* sem armazenamento: vale só nesta partida */ }
+/** O perfil guardado, conferido campo a campo; null quando não há (ou não dá para ler). */
+function lerPerfil() {
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(CHAVE_PERFIL) || 'null'); } catch (e) { return null; }
+  if (!p || typeof p !== 'object' || !TABELAS.HEROI.racas[p.raca]) return null;
+  const q = perfilNovo(p.raca), max = TABELAS.HEROI.atributo_max;
+  q.xp = Math.max(0, Number(p.xp) || 0);
+  for (const a of ATRIBUTOS) q[a] = limitar(Math.floor(Number(p[a]) || 0), 0, max);
+  if (TABELAS.HEROI.construcao[p.construcao]) q.construcao = p.construcao;
+  if (TABELAS.HEROI.guerra[p.guerra]) q.guerra = p.guerra;
+  q.estrelas = TABELAS.FASES.map((_, i) => limitar(Math.floor(Number(p.estrelas && p.estrelas[i]) || 0), 0, 3));
+  q.recordes = TABELAS.FASES.map((_, i) => Math.max(0, Math.floor(Number(p.recordes && p.recordes[i]) || 0)));
+  return q;
+}
+function salvarPerfil() {
+  if (perfilDemo || !perfil) return;
+  try { localStorage.setItem(CHAVE_PERFIL, JSON.stringify(perfil)); } catch (e) { /* sem armazenamento: vale só nesta visita */ }
+}
+function apagarPerfil() {
+  perfil = null;
+  if (perfilDemo) return;
+  try { localStorage.removeItem(CHAVE_PERFIL); } catch (e) { /* nada a apagar */ }
+}
+function nivelDe(xp) { const L = TABELAS.HEROI.niveis; let n = 1; while (n < L.length && xp >= L[n]) n++; return n; }
+function nivelHeroi() { return nivelDe(perfil.xp); }
+/** A experiência que leva ao próximo nível, ou null no nível máximo. */
+function xpProximo(n) { const L = TABELAS.HEROI.niveis; return n < L.length ? L[n] : null; }
+function pontosLivres(p) {
+  return Math.max(0, (nivelDe(p.xp) - 1) * tune.pontos_por_nivel - ATRIBUTOS.reduce((a, k) => a + p[k], 0));
+}
+/** A escolha que o herói ainda deve: o ofício (construção) no nível 2, a classe (guerra) no 3. */
+function escolhaPendente(p) {
+  const n = nivelDe(p.xp);
+  if (n >= 2 && !p.construcao) return 'construcao';
+  if (n >= 3 && !p.guerra) return 'guerra';
+  return '';
+}
+function temPendencia(p) { return pontosLivres(p) > 0 || !!escolhaPendente(p); }
+function gastarPonto(attr) {
+  if (!ATRIBUTOS.includes(attr) || pontosLivres(perfil) <= 0 || perfil[attr] >= TABELAS.HEROI.atributo_max) return false;
+  perfil[attr] += 1; salvarPerfil();
+  return true;
+}
+function escolherEspecialidade(tipo, id) {
+  if (escolhaPendente(perfil) !== tipo || !TABELAS.HEROI[tipo][id]) return false;
+  perfil[tipo] = id; salvarPerfil();
+  return true;
+}
+/** A fase n já pode ser jogada: a primeira sempre; as outras depois de vencer a anterior. */
+function faseAberta(n) { return n === 0 || (perfil && perfil.estrelas[n - 1] > 0); }
+
+function fichaRaca(p) { return TABELAS.HEROI.racas[p.raca] || TABELAS.HEROI.racas.humano; }
+function fichaConstrucao(p) { return p.construcao ? TABELAS.HEROI.construcao[p.construcao] : null; }
+function fichaGuerra(p) { return p.guerra ? TABELAS.HEROI.guerra[p.guerra] : null; }
+/** O nome que a ficha mostra: a raça e o que ele já escolheu. */
+function nomeHeroi(p) {
+  const partes = [fichaRaca(p).nome];
+  if (p.construcao) partes.push(fichaConstrucao(p).nome);
+  if (p.guerra) partes.push(fichaGuerra(p).nome);
+  return partes.join(' ');
+}
+/** A aparência que arte.js desenha: a raça, a figura do nível e as duas escolhas. */
+function aparencia(p) {
+  const A = TABELAS.HEROI.arte;
+  return { raca: p.raca, nivel: A[Math.min(A.length, nivelDe(p.xp)) - 1] || 1, construcao: p.construcao, guerra: p.guerra };
+}
+/** Uma especialidade escolhida, com o valor da mestria quando o herói já chegou lá. */
+function valorEsp(f, k, p) { return f ? (nivelDe(p.xp) >= TABELAS.HEROI.mestria && f[k + '5'] !== undefined ? f[k + '5'] : f[k]) : undefined; }
+function mestria(p) { return nivelDe(p.xp) >= TABELAS.HEROI.mestria; }
+function multCusto() {
+  const p = perfil;
+  if (!p) return 1;
+  return (fichaRaca(p).custo || 1) * (p.construcao === 'arquiteto' ? valorEsp(fichaConstrucao(p), 'custo', p) : 1);
+}
+function multVidaTorres() { const p = perfil; return p && p.construcao === 'pedreiro' ? valorEsp(fichaConstrucao(p), 'vida', p) : 1; }
+function multMartelo() { const p = perfil; return p && p.construcao === 'engenheiro' ? valorEsp(fichaConstrucao(p), 'martelo', p) : 1; }
+function multAlcanceTorres() { const p = perfil; return p && p.construcao === 'engenheiro' ? valorEsp(fichaConstrucao(p), 'alcance_torres', p) : 1; }
+/** O dano das torres: o ajuste geral e o Engenho do herói. */
+function multDanoTorres() { return tune.dano_torres * (1 + (perfil ? perfil.engenho : 0) * tune.engenho_passo); }
+function multDanoHeroi() { const p = perfil; return tune.dano_heroi * (1 + p.forca * tune.forca_passo) * (fichaRaca(p).dano || 1); }
+function multRitmoHeroi() { return 1 + perfil.agilidade * tune.agilidade_passo; }
+function passoHeroi() { return tune.heroi_passo * (fichaRaca(perfil).passo || 1) * (1 + perfil.agilidade * tune.agilidade_passo); }
+function vidaMaxHeroi() {
+  const p = perfil;
+  return Math.round((tune.heroi_vida + p.vigor * tune.vigor_passo + (nivelDe(p.xp) - 1) * tune.heroi_vida_nivel) * (fichaRaca(p).vida_heroi || 1));
+}
+function maxSegura() { const G = fichaGuerra(perfil); return tune.heroi_segura + (G && G.segura ? G.segura : 0); }
+/** O ataque do herói: o martelo antes da classe; depois, o da classe, com Força, Agilidade e a raça. */
+function ataqueHeroi(p) {
+  const G = fichaGuerra(p) || TABELAS.HEROI.basico, m = mestria(p);
+  return { dano: G.dano * multDanoHeroi(), recarga: G.recarga / multRitmoHeroi(), alcance: G.alcance * (fichaRaca(p).alcance || 1),
+    ar: !!G.ar, golpes: m ? (G.golpes5 || 1) : 1, flechas: m ? (G.flechas5 || 1) : 1, dardos: valorEsp(G, 'dardos', p) || 0 };
 }
 
-// ---- Partida nova ---------------------------------------------------------------------------
-/** O estado inteiro de uma partida: só dados simples, nada de imagem. */
-function novoJogo() {
+// ---- Partida nova: uma fase ------------------------------------------------------------------------
+/** O estado inteiro de uma fase: só dados simples, nada de imagem. */
+function novoJogo(n) {
   _semVis = 777;
+  montarMapa(n);
   return {
-    t: 0, score: 0, gained: '',
-    ouro: tune.ouro_inicial, vidas: tune.vidas_iniciais,
-    onda: 0, fase: 'preparo', contagem: 0, semFim: false, fim: '', runas: 0,
-    torres: [], ruinas: [], ordens: [], inimigos: [], tiros: [], fogos: [], efeitos: [], avisos: [],
+    t: 0, score: 0, gained: '', fase: n,
+    ouro: MAPA.def.ouro, vidas: tune.vidas_iniciais,
+    onda: 0, etapa: 'preparo', contagem: 0, semFim: false, fim: '', runas: 0, ondasVencidas: 0,
+    torres: [], ruinas: [], inimigos: [], tiros: [], fogos: [], efeitos: [], avisos: [],
     agenda: [], agendaT: 0, agendaI: 0, proxima: [], vistos: {},
-    mestre: { x: 3.5, y: 10.4, dir: 'd', lado: 1, andando: false, martelando: false, esperando: false, passo: 0, batida: 0, ent: [0, 0],
-      posto: null }, // posto: [x, y] para onde ele volta quando a fila de obras acaba
-    heroi: novoHeroi(racaEscolhida),
-    marcarPosto: false, // o próximo toque no campo marca o posto do mestre de obras
+    heroi: novoHeroiEmCampo(),
     sel: null, pincel: 'arqueiros', rapido: false, pedirPausa: false, fichaFixa: '',
     mira: null, armado: '', // no toque: a casa mirada antes de erguer e o botão que espera o segundo toque
-    ob: [], dist: [], distOrc: [], distOgro: [], trilha: [], caminho: 0, versao: 0,
+    ob: [], dist: [], distOrc: [], distOgro: [], trilhas: [], caminho: 0, versao: 0,
     recusa: null, tremor: 0, mouseT: -99,
-    dorT: 0, vencida: null, subiu: null, // só aparência: o clarão do portão e as faixas de onda vencida e de nível
-    idSeq: 1, recorde: lerRecorde(),
-    stats: { abates: 0, erguidas: 0, derrubadas: 0 },
-    primeiraTorre: false,
+    dorT: 0, vencida: null, // só aparência: o clarão do portão e a faixa de onda vencida
+    idSeq: 1,
+    xp: { abates: 0, ondas: 0, vitoria: 0 }, // a experiência desta fase, por origem; vai para o perfil no fim
+    stats: { abates: 0, erguidas: 0, derrubadas: 0, quedas: 0 },
+    andou: false, resultado: null,
   };
 }
 function iniciarPartida() {
@@ -72,149 +169,129 @@ function iniciarPartida() {
   state.proxima = composicao(1);
 }
 
-// ---- O herói: o mestre de obras sobe de nível ------------------------------------------------------
-let racaEscolhida = 'humano'; // a raça da tela de escolha; recomeçar mantém a mesma
-/** Um herói novo, da raça escolhida, no nível 1. */
-function novoHeroi(raca) {
-  return { raca, nivel: 1, xp: 0, construcao: '', guerra: '', cd: 0, golpeT: 0, golpes: 0, alvoX: 0 };
+// ---- O herói em campo: anda pelo controle, ataca sozinho, cai e volta -------------------------------------
+function novoHeroiEmCampo() {
+  const [gc, gl] = MAPA.portao;
+  return { x: gc + 0.5, y: gl - 0.55, fx: 0, fy: -1, lado: 1, andando: false, passo: 0, vida: vidaMaxHeroi(),
+    morto: false, renascerT: 0, cd: 0.4, golpeT: 0, golpes: 0, dorT: 0, ent: [0, 0], semLuta: 9 };
 }
-function fichaRaca(h) { return TABELAS.HEROI.racas[h.raca]; }
-function fichaConstrucao(h) { return h.construcao ? TABELAS.HEROI.construcao[h.construcao] : null; }
-function fichaGuerra(h) { return h.guerra ? TABELAS.HEROI.guerra[h.guerra] : null; }
-/** O nome que a ficha mostra: a raça e as especialidades já escolhidas. */
-function nomeHeroi(h) {
-  const partes = [fichaRaca(h).nome];
-  if (h.construcao) partes.push(fichaConstrucao(h).nome);
-  if (h.guerra) partes.push(fichaGuerra(h).nome);
-  return partes.join(' ');
-}
-/** A aparência que arte.js desenha: muda com a raça, o nível e as duas especialidades. */
-function aparencia(h) { return { raca: h.raca, nivel: h.nivel, construcao: h.construcao, guerra: h.guerra }; }
-/** Uma especialidade escolhida, com o valor do nível 5 quando ele já chegou lá. */
-function valorEsp(f, k, h) { return f ? (h.nivel >= 5 && f[k + '5'] !== undefined ? f[k + '5'] : f[k]) : undefined; }
-function multCusto() {
-  const h = state && state.heroi;
-  if (!h) return 1;
-  return (fichaRaca(h).custo || 1) * (h.construcao === 'arquiteto' ? valorEsp(fichaConstrucao(h), 'custo', h) : 1);
-}
-function multVidaTorres() {
+/** A casa logo à frente do herói (onde o Espaço ergue), ou null fora do campo. */
+function casaFrente() {
   const h = state.heroi;
-  return (fichaRaca(h).vida || 1) * (h.construcao === 'pedreiro' ? valorEsp(fichaConstrucao(h), 'vida', h) : 1);
+  if (h.morto) return null;
+  const c = Math.floor(h.x + h.fx * 0.8), l = Math.floor(h.y - 0.1 + h.fy * 0.8);
+  return dentroCampo(c, l) ? [c, l] : null;
 }
-function multMartelo() {
-  const h = state.heroi;
-  return (fichaRaca(h).martelo || 1) * (h.construcao === 'engenheiro' ? valorEsp(fichaConstrucao(h), 'martelo', h) : 1)
-    * (h.nivel >= 4 ? tune.melhoria_nivel4 : 1);
-}
-function multPasso() { const h = state.heroi; return (fichaRaca(h).passo || 1) * (h.nivel >= 4 ? tune.melhoria_nivel4 : 1); }
-/** A experiência que falta, e o total do próximo nível (null no nível máximo). */
-function proximoNivel(h) { const L = TABELAS.HEROI.niveis; return h.nivel < L.length ? L[h.nivel] : null; }
-/** Qual escolha o herói ainda deve: a de construção no nível 2, a de guerra no 3. */
-function escolhaPendente(h) {
-  if (h.nivel >= 2 && !h.construcao) return 'construcao';
-  if (h.nivel >= 3 && !h.guerra) return 'guerra';
-  return '';
-}
-function ganharXp(v) {
-  const h = state.heroi;
-  if (!(v > 0)) return;
-  h.xp += v * (fichaRaca(h).xp || 1);
-  for (let alvo = proximoNivel(h); alvo !== null && h.xp >= alvo; alvo = proximoNivel(h)) subirNivel(h);
-}
-function subirNivel(h) {
-  h.nivel += 1;
-  const m = state.mestre;
-  efeito('nivel', m.x, m.y + 0.2, { dur: 1.6, n: h.nivel });
-  for (let k = 0; k < 8; k++) efeito('estrela', m.x + (rv() - 0.5) * 1.4, m.y - 0.2 + (rv() - 0.5) * 0.6, { dur: 0.8 + rv() * 0.6 });
-  tocar('nivel');
-  const txt = h.nivel === 2 ? 'Escolha a especialidade de construção' : h.nivel === 3 ? 'Escolha a especialidade de guerra'
-    : h.nivel === 4 ? 'Melhoria: martelo, passo e ataque +' + Math.round((tune.melhoria_nivel4 - 1) * 100) + '%'
-    : 'Especialidades mais fortes';
-  if (h.nivel >= 4) state.subiu = { n: h.nivel, txt, t: 0 }; // nos níveis 2 e 3 quem comemora é a tela da escolha
-  if (h.nivel >= 4) aplicarVidaTorres();
-  events.push({ tipo: 'nivel', n: h.nivel });
-}
-/** Guarda a escolha de especialidade (tipo 'construcao' ou 'guerra'). */
-function escolherEspecialidade(tipo, id) {
-  const h = state.heroi;
-  if (escolhaPendente(h) !== tipo || !TABELAS.HEROI[tipo][id]) return;
-  h[tipo] = id;
-  aplicarVidaTorres();
-  const m = state.mestre;
-  efeito('pilar', m.x, m.y + 0.3, { dur: 1.0, ouro: true });
-  aviso(TABELAS.HEROI[tipo][id].nome + '!', m.x, m.y - 0.6, COR_AVISO.ouro);
-  tocar('fanfarra');
-  events.push({ tipo: 'especialidade', qual: tipo, id });
-}
-/** A vida máxima das torres acompanha o bônus do herói; a fração que cada uma tem fica igual. */
-function aplicarVidaTorres() {
-  for (const t of state.torres) {
-    if (t.estado !== 'pronta') continue;
-    const f = t.vida / t.vidaMax;
-    t.vidaMax = vidaTorre(t); t.vida = f * t.vidaMax;
-  }
-}
-/** O ataque do herói conforme a especialidade de guerra e o nível. */
-function ataqueHeroi(h) {
-  const G = fichaGuerra(h);
-  if (!G || G.aura) return null;
-  const mult = tune.dano_heroi; // o nível 4 acelera o ataque (em atualizarHeroi), não o dano
-  return { dano: G.dano * mult, recarga: G.recarga, alcance: G.alcance, ar: G.ar,
-    golpes: h.nivel >= 5 ? (G.golpes5 || 1) : 1, flechas: h.nivel >= 5 ? (G.flechas5 || 1) : 1,
-    dardos: valorEsp(G, 'dardos', h) || 0 };
-}
-/** O herói luta quando não está martelando; o Pedreiro conserta as torres em volta dele. */
 function atualizarHeroi(dt) {
-  const h = state.heroi, m = state.mestre;
+  const h = state.heroi, p = perfil;
   if (h.golpeT > 0) h.golpeT = Math.max(0, h.golpeT - dt);
-  const C = fichaConstrucao(h);
-  if (C && C.reparo) {
-    const rep = valorEsp(C, 'reparo', h);
+  if (h.dorT > 0) h.dorT = Math.max(0, h.dorT - dt);
+  h.andando = false;
+  if (h.morto) {
+    h.renascerT -= dt;
+    if (h.renascerT <= 0) renascerHeroi();
+    return;
+  }
+  let [dx, dy] = h.ent;
+  const n = Math.hypot(dx, dy);
+  if (n > 0.01) {
+    if (n > 1) { dx /= n; dy /= n; }
+    const v = passoHeroi() * dt;
+    moverHeroi(h, dx * v, dy * v);
+    h.andando = true; h.passo += dt * Math.min(1, n); state.andou = true;
+    if (Math.abs(dx) > 0.2) h.lado = dx > 0 ? 1 : -1;
+    if (Math.abs(dx) >= Math.abs(dy)) { h.fx = Math.sign(dx); h.fy = 0; } else { h.fx = 0; h.fy = Math.sign(dy); }
+  }
+  const vmax = vidaMaxHeroi();
+  h.semLuta += dt;
+  const regen = tune.heroi_regen * (state.etapa === 'preparo' ? 4 : h.semLuta > 3 ? 2 : 1);
+  h.vida = Math.min(vmax, h.vida + regen * dt);
+  const C = fichaConstrucao(p);
+  if (C && C.reparo) { // o Pedreiro conserta as torres em volta dele
+    const rep = valorEsp(C, 'reparo', p);
     for (const t of state.torres) {
-      if (t.estado !== 'pronta' || t.vida >= t.vidaMax || Math.hypot(t.cx + 0.5 - m.x, t.cy + 0.5 - m.y) > C.alcance) continue;
+      if (t.estado !== 'pronta' || t.vida >= t.vidaMax || Math.hypot(t.cx + 0.5 - h.x, t.cy + 0.5 - h.y) > C.alcance) continue;
       t.vida = Math.min(t.vidaMax, t.vida + rep * dt); t.curando = 0.3;
     }
   }
-  const a = ataqueHeroi(h);
-  if (!a) return;
-  if (h.cd > 0) h.cd -= dt * (h.nivel >= 4 ? tune.melhoria_nivel4 : 1);
-  if (h.cd > 0 || m.martelando) return;
-  const ox = m.x, oy = m.y - 0.2, e = alvo(ox, oy, a.alcance, a.ar);
+  const a = ataqueHeroi(p);
+  if (h.cd > 0) h.cd -= dt;
+  if (h.cd > 0) return;
+  const ox = h.x, oy = h.y - 0.2;
+  let e = null; // quem está brigando com ele vem primeiro
+  for (const o of state.inimigos) if (!o.morto && o.lutando && Math.hypot(o.x - ox, o.y - oy) <= a.alcance + 0.4) { e = o; break; }
+  if (!e) e = alvo(ox, oy, a.alcance, a.ar);
   if (!e) return;
-  if (h.guerra === 'guerreiro') {
-    const alvos = [e];
-    for (const o of state.inimigos) {
-      if (alvos.length >= a.golpes) break;
-      if (o !== e && !o.morto && !o.voa && Math.hypot(o.x - ox, o.y - oy) <= a.alcance) alvos.push(o);
-    }
-    while (alvos.length < a.golpes) alvos.push(e); // sem um segundo alvo, os dois golpes vão no mesmo
-    for (const o of alvos) { ferir(o, a.dano); efeito('corte', o.x, o.y - 0.3, { dur: 0.2 }); }
-    tocar('espada', 0.07);
-  } else if (h.guerra === 'patrulheiro') {
+  if (p.guerra === 'patrulheiro') {
     const alvos = [e];
     for (const o of state.inimigos) {
       if (alvos.length >= a.flechas) break;
       if (o !== e && !o.morto && Math.hypot(o.x - ox, o.y - oy) <= a.alcance) alvos.push(o);
     }
-    for (const o of alvos) state.tiros.push({ k: 'flecha', x: ox, y: oy - 0.4, alvo: o.id, ax: o.x, ay: o.y, dano: a.dano, perfura: false, ang: 0 });
+    for (const o of alvos) state.tiros.push({ k: 'flecha', x: ox, y: oy - 0.4, alvo: o.id, ax: o.x, ay: o.y, dano: a.dano, perfura: false, ang: 0, heroi: true });
     tocar('arco', 0.05);
-  } else if (h.guerra === 'mago') {
+  } else if (p.guerra === 'mago') {
     for (let k = 0; k < a.dardos; k++) {
-      state.tiros.push({ k: 'dardo', x: ox, y: oy - 0.6, alvo: e.id, ax: e.x, ay: e.y, dano: a.dano, ang: 0,
+      state.tiros.push({ k: 'dardo', x: ox, y: oy - 0.6, alvo: e.id, ax: e.x, ay: e.y, dano: a.dano, ang: 0, heroi: true,
         curva: (k - (a.dardos - 1) / 2) * 0.9 });
     }
     tocar('magia', 0.05);
+  } else { // de perto: o martelo do começo, a espada do Guerreiro ou a maça do Clérigo
+    const alvos = [e];
+    for (const o of state.inimigos) {
+      if (alvos.length >= a.golpes) break;
+      if (o !== e && !o.morto && (a.ar || !o.voa) && Math.hypot(o.x - ox, o.y - oy) <= a.alcance) alvos.push(o);
+    }
+    while (alvos.length < a.golpes) alvos.push(e); // sem um segundo alvo, os dois golpes vão no mesmo
+    for (const o of alvos) { ferir(o, a.dano, { heroi: true }); efeito('corte', o.x, o.y - 0.3, { dur: 0.2 }); }
+    tocar(p.guerra === 'guerreiro' ? 'espada' : 'pancada', 0.07);
   }
   h.cd = a.recarga; h.golpeT = 0.22; h.golpes += 1;
-  if (!m.andando) { m.lado = e.x >= m.x ? 1 : -1; m.dir = m.lado > 0 ? 'd' : 'e'; }
+  if (!h.andando) h.lado = e.x >= h.x ? 1 : -1;
+}
+/** Anda um passo; rocha e água seguram o herói (as torres não: ele passa entre elas). */
+function moverHeroi(h, dx, dy) {
+  const nx = limitar(h.x + dx, 0.3, COLS - 0.3);
+  if (!bloqueio(Math.floor(nx), Math.floor(h.y))) h.x = nx;
+  const ny = limitar(h.y + dy, 1.0, LINHAS - 1.05);
+  if (!bloqueio(Math.floor(h.x), Math.floor(ny))) h.y = ny;
+}
+/** Todo dano no herói passa aqui. */
+function ferirHeroi(dano) {
+  const h = state.heroi;
+  if (h.morto || !(dano > 0)) return;
+  h.vida -= dano; h.dorT = 0.2; h.semLuta = 0;
+  const u = state.efeitos.find(f => f.k === 'dano' && f.alvo === -1 && f.t < 0.25);
+  if (u) { u.v += dano; u.t = 0; u.x = h.x; u.y = h.y; }
+  else efeito('dano', h.x, h.y, { dur: 0.75, v: dano, alvo: -1, heroi: true });
+  tocar('pancada', 0.09);
+  if (h.vida <= 0) heroiCaiu();
+}
+function heroiCaiu() {
+  const h = state.heroi;
+  h.vida = 0; h.morto = true; h.renascerT = tune.heroi_renascer; h.golpeT = 0;
+  state.stats.quedas++;
+  for (const e of state.inimigos) e.lutando = false;
+  efeito('morte', h.x, h.y, { dur: 0.5 }); efeito('alma', h.x, h.y, { dur: 1.2 });
+  aviso('O herói caiu! Volta em ' + Math.round(tune.heroi_renascer) + ' s', h.x, h.y - 0.6, COR_AVISO.ruim);
+  state.tremor = Math.max(state.tremor, 0.2);
+  tocar('vida', 0.2);
+  events.push({ tipo: 'heroi_caiu' });
+}
+function renascerHeroi() {
+  const h = state.heroi, [gc, gl] = MAPA.portao;
+  Object.assign(h, { morto: false, vida: vidaMaxHeroi(), x: gc + 0.5, y: gl - 0.55, cd: 0.5, semLuta: 9 });
+  efeito('pilar', h.x, h.y + 0.2, { dur: 0.9, ouro: true });
+  aviso('O herói voltou!', h.x, h.y - 0.6, COR_AVISO.bom);
+  tocar('cura', 0.2);
 }
 /** O Clérigo abençoa as torres em volta dele: ritmo e cura (roda junto com os santuários). */
 function auraHeroi(dt) {
-  const h = state.heroi, G = fichaGuerra(h);
-  if (!G || !G.aura) return;
-  const m = state.mestre, pressa = valorEsp(G, 'pressa', h), cura = valorEsp(G, 'cura', h);
+  const h = state.heroi, p = perfil, G = fichaGuerra(p);
+  if (!G || !G.aura || h.morto) return;
+  const pressa = valorEsp(G, 'pressa', p), cura = valorEsp(G, 'cura', p);
   for (const t of state.torres) {
-    if (t.estado !== 'pronta' || Math.hypot(t.cx + 0.5 - m.x, t.cy + 0.5 - m.y) > G.aura) continue;
+    if (t.estado !== 'pronta' || Math.hypot(t.cx + 0.5 - h.x, t.cy + 0.5 - h.y) > G.aura) continue;
     t.pressa = Math.max(t.pressa, pressa); t.abencoada = 0.2;
     if (t.vida < t.vidaMax) { t.vida = Math.min(t.vidaMax, t.vida + cura * dt); t.curando = 0.3; }
   }
@@ -230,7 +307,7 @@ function obstaculos(extra) {
 /** Passos de cada casa até o portão, andando só por casas livres (busca em largura). */
 function bfs(ob) {
   const d = new Array(COLS * LINHAS).fill(INF);
-  const g = idx(PORTAO[0], PORTAO[1]);
+  const g = idx(MAPA.portao[0], MAPA.portao[1]);
   d[g] = 0;
   const fila = [g];
   for (let k = 0; k < fila.length; k++) {
@@ -246,10 +323,10 @@ function bfs(ob) {
   }
   return d;
 }
-/** O caminho dos brutos: entrar numa casa com torre custa `parede` passos a mais (Dijkstra). */
+/** O caminho dos brutos: entrar numa casa com torre custa `parede` passos a mais (Dijkstra). A rocha e a água nunca. */
 function dijkstraBruto(ob, parede) {
   const n = COLS * LINHAS, d = new Array(n).fill(INF), feito = new Array(n).fill(false);
-  d[idx(PORTAO[0], PORTAO[1])] = 0;
+  d[idx(MAPA.portao[0], MAPA.portao[1])] = 0;
   for (;;) {
     let i = -1, v = INF;
     for (let j = 0; j < n; j++) if (!feito[j] && d[j] < v) { v = d[j]; i = j; }
@@ -286,10 +363,10 @@ function proximaBruto(c, l, dir, db, ob, parede) {
   }
   return melhor;
 }
-/** As casas da trilha, do portal ao portão, na ordem em que um inimigo as anda. */
-function trilhaDe(d) {
-  const out = [[PORTAL[0], PORTAL[1]]];
-  let c = PORTAL[0], l = PORTAL[1], dir = 0;
+/** As casas da trilha, de um portal ao portão, na ordem em que um inimigo as anda. */
+function trilhaDe(d, p) {
+  const out = [[p[0], p[1]]];
+  let c = p[0], l = p[1], dir = 0;
   if (d[idx(c, l)] >= INF) return out;
   for (let guarda = 0; guarda < 200 && !ehPortao(c, l); guarda++) {
     const k = proximaCasa(c, l, dir, d);
@@ -299,6 +376,8 @@ function trilhaDe(d) {
   }
   return out;
 }
+/** O caminho mais curto entre os portais e o portão: o placar do labirinto. */
+function menorCaminho(d) { return Math.min(...MAPA.portais.map(p => d[idx(p[0], p[1])])); }
 /** Refaz os caminhos depois de qualquer mudança nas torres. */
 function recalcular() {
   const ob = obstaculos();
@@ -306,52 +385,48 @@ function recalcular() {
   state.dist = bfs(ob);
   state.distOrc = dijkstraBruto(ob, tune.parede_vale_orc);
   state.distOgro = dijkstraBruto(ob, tune.parede_vale_chefe);
-  state.trilha = trilhaDe(state.dist);
-  state.caminho = state.dist[idx(PORTAL[0], PORTAL[1])];
+  state.trilhas = MAPA.portais.map(p => trilhaDe(state.dist, p));
+  state.caminho = menorCaminho(state.dist);
   state.versao++;
 }
-function casasDaFila() {
-  return state.ordens.filter(o => o.tipo !== 'evoluir' && !o.iniciada).map(o => [o.cx, o.cy]);
-}
-/** true quando fechar a casa (c, l) deixaria o portal, ou um inimigo no chão, sem caminho. */
-function cercaria(c, l, comFila) {
-  const extra = [[c, l]].concat(comFila ? casasDaFila() : []);
-  const d = bfs(obstaculos(extra));
-  if (d[idx(PORTAL[0], PORTAL[1])] >= INF) return true;
-  const fechadas = new Set(extra.map(([a, b]) => idx(a, b)));
+/** true quando fechar a casa (c, l) deixaria um portal, ou um inimigo no chão, sem caminho. */
+function cercaria(c, l) {
+  const d = bfs(obstaculos([[c, l]]));
+  if (MAPA.portais.some(p => d[idx(p[0], p[1])] >= INF)) return true;
+  const fechada = idx(c, l);
   for (const e of state.inimigos) {
     if (e.voa || e.morto) continue;
     for (const p of [e.de, e.para]) {
       const j = idx(p[0], p[1]);
-      if (!fechadas.has(j) && d[j] >= INF) return true;
+      if (j !== fechada && d[j] >= INF) return true;
     }
   }
   return false;
 }
-/** O labirinto como ficará depois das obras da fila, com a casa (c, l) também fechada. */
+/** O labirinto como ficará com a casa (c, l) fechada. */
 function previaComCasa(c, l) {
-  const d = bfs(obstaculos([[c, l]].concat(casasDaFila())));
-  return { trilha: trilhaDe(d), caminho: d[idx(PORTAL[0], PORTAL[1])] };
+  const d = bfs(obstaculos([[c, l]]));
+  return { trilhas: MAPA.portais.map(p => trilhaDe(d, p)), caminho: menorCaminho(d) };
 }
 
 // ---- Procuras -----------------------------------------------------------------------------------
 function torreEm(c, l) { return state.torres.find(t => t.cx === c && t.cy === l) || null; }
 function torrePorId(id) { return state.torres.find(t => t.id === id) || null; }
 function ruinaEm(c, l) { return state.ruinas.find(r => r.cx === c && r.cy === l) || null; }
-function ordemEm(c, l) { return state.ordens.find(o => o.tipo !== 'evoluir' && !o.iniciada && o.cx === c && o.cy === l) || null; }
 function inimigoPorId(id) { return state.inimigos.find(e => e.id === id) || null; }
 function inimigoNaCasa(c, l) {
   return state.inimigos.some(e => !e.morto && !e.voa &&
     ((e.de[0] === c && e.de[1] === l) || (e.para[0] === c && e.para[1] === l)));
 }
 function torreSelecionada() { return state.sel && state.sel.k === 'torre' ? torrePorId(state.sel.id) : null; }
-function ordemSelecionada() { return state.sel && state.sel.k === 'ordem' ? state.ordens.find(o => o.id === state.sel.id) || null : null; }
 function heroiSelecionado() { return !!(state.sel && state.sel.k === 'heroi'); }
 
 // ---- Torres -------------------------------------------------------------------------------------
 function dadosTorre(t) { const T = TABELAS.TORRES[t.tipo]; return t.nivel >= 3 ? T.ramos[t.ramo] : T.niveis[t.nivel - 1]; }
 function nomeTorre(t) { const T = TABELAS.TORRES[t.tipo]; return t.nivel >= 3 ? T.ramos[t.ramo].nome : T.nome; }
 function vidaTorre(t) { return Math.round(dadosTorre(t).vida * tune.vida_torres * multVidaTorres()); }
+/** O alcance de uma ficha de torre, com o bônus do Engenheiro. */
+function alcanceDe(s) { return s.alcance * multAlcanceTorres(); }
 function custoErguer(tipo) { return preco(TABELAS.TORRES[tipo].niveis[0].custo); }
 function custoReerguer(r) { return Math.max(1, Math.ceil(tune.reconstrucao * r.investido)); }
 function custoEvolucao(t, ramo) {
@@ -362,49 +437,53 @@ function custoEvolucao(t, ramo) {
 }
 function valorVenda(t) { return Math.floor(tune.venda * t.investido); }
 function novaTorre(tipo, cx, cy, nivel, ramo, investido) {
-  return { id: state.idSeq++, tipo, cx, cy, nivel, ramo, estado: 'pronta', vida: 1, vidaMax: 1, investido,
+  return { id: state.idSeq++, tipo, cx, cy, nivel, ramo, estado: 'pronta', vida: 1, vidaMax: 1, investido, obra: null,
     cd: 0, flash: 0, pressa: 0, evoluindo: false, mostrarAlcance: 0, atacadaT: 0, curando: 0 };
 }
 
-// ---- A fila de obras ------------------------------------------------------------------------------
-function filaCheia(c, l) {
-  if (state.ordens.length < tune.fila_maxima) return false;
-  aviso('A fila de obras está cheia', c + 0.5, l + 0.4, COR_AVISO.ruim); tocar('erro');
-  return true;
-}
+// ---- Obras: o toque paga e põe o andaime na hora; a torre sobe sozinha --------------------------------
 function semOuro(custo, c, l) {
   if (state.ouro >= custo) return false;
   aviso('Falta ouro', c + 0.5, l + 0.4, COR_AVISO.ruim); tocar('erro');
   return true;
 }
+function recusar(c, l, msg) {
+  aviso(msg, c + 0.5, l + 0.4, COR_AVISO.ruim);
+  state.recusa = { c, l, t: 0.7 }; tocar('erro');
+}
+/** Põe a obra na torre: andaime (erguer, reerguer) ou evolução de uma torre pronta. */
+function iniciarObra(t, o) {
+  t.obra = Object.assign({ prog: 0, batida: 0 }, o);
+  if (o.tipo === 'evoluir') t.evoluindo = true;
+  else { t.estado = 'obra'; t.vida = t.vidaMax = tune.vida_andaime; }
+}
 function pedirErguer(c, l) {
   const tipo = state.pincel, custo = custoErguer(tipo);
-  if (filaCheia(c, l) || semOuro(custo, c, l)) return false;
-  if (cercaria(c, l, true)) {
-    aviso('Isso fecharia o caminho', c + 0.5, l + 0.4, COR_AVISO.ruim);
-    state.recusa = { c, l, t: 0.7 }; tocar('erro');
-    return false;
-  }
+  if (semOuro(custo, c, l)) return false;
+  if (inimigoNaCasa(c, l)) { recusar(c, l, 'Há um inimigo nessa casa'); return false; }
+  if (cercaria(c, l)) { recusar(c, l, 'Isso fecharia o caminho'); return false; }
   state.ouro -= custo;
-  state.ordens.push({ id: state.idSeq++, tipo: 'erguer', torre: tipo, cx: c, cy: l, custo, progresso: 0,
-    iniciada: false, torreId: 0, ruinaId: 0, ruina: null, alvo: 1, ramo: -1 });
-  state.sel = null; state.versao++;
+  const t = novaTorre(tipo, c, l, 1, -1, custo);
+  iniciarObra(t, { tipo: 'erguer', custo, total: tune.tempo_erguer });
+  state.torres.push(t);
+  state.sel = null;
+  recalcular();
+  efeito('poeira', c + 0.5, l + 0.85, { dur: 0.45 });
   tocar('clique');
   return true;
 }
 function pedirReerguer(r) {
-  if (r.reservada) return false;
   const custo = custoReerguer(r);
-  if (filaCheia(r.cx, r.cy) || semOuro(custo, r.cx, r.cy)) return false;
-  if (cercaria(r.cx, r.cy, true)) {
-    aviso('Isso fecharia o caminho', r.cx + 0.5, r.cy + 0.4, COR_AVISO.ruim);
-    state.recusa = { c: r.cx, l: r.cy, t: 0.7 }; tocar('erro');
-    return false;
-  }
-  state.ouro -= custo; r.reservada = true;
-  state.ordens.push({ id: state.idSeq++, tipo: 'reerguer', torre: r.tipo, cx: r.cx, cy: r.cy, custo, progresso: 0,
-    iniciada: false, torreId: 0, ruinaId: r.id, ruina: null, alvo: r.nivel, ramo: r.ramo });
-  state.sel = null; state.versao++;
+  if (semOuro(custo, r.cx, r.cy)) return false;
+  if (inimigoNaCasa(r.cx, r.cy)) { recusar(r.cx, r.cy, 'Há um inimigo nessa casa'); return false; }
+  if (cercaria(r.cx, r.cy)) { recusar(r.cx, r.cy, 'Isso fecharia o caminho'); return false; }
+  state.ouro -= custo;
+  state.ruinas = state.ruinas.filter(x => x !== r);
+  const t = novaTorre(r.tipo, r.cx, r.cy, r.nivel, r.ramo, r.investido);
+  iniciarObra(t, { tipo: 'reerguer', custo, total: tune.tempo_reconstruir, ruina: Object.assign({}, r) });
+  state.torres.push(t);
+  state.sel = null;
+  recalcular();
   tocar('clique');
   return true;
 }
@@ -412,44 +491,32 @@ function pedirEvolucao(t, ramo) {
   if (!t || t.estado !== 'pronta') return;
   const x = t.cx + 0.5, y = t.cy;
   if (t.nivel >= 3) { aviso('Nível máximo', x, y, COR_AVISO.texto); return; }
-  if (t.evoluindo) { aviso('Já está na fila de obras', x, y, COR_AVISO.texto); return; }
+  if (t.obra) { aviso('Já está em obra', x, y, COR_AVISO.texto); return; }
   if (t.nivel === 2 && ramo < 0) { aviso('Escolha o ramo: Z ou X', x, y, COR_AVISO.ouro); tocar('erro'); return; }
   const custo = custoEvolucao(t, ramo);
-  if (filaCheia(t.cx, t.cy) || semOuro(custo, t.cx, t.cy)) return;
-  state.ouro -= custo; t.evoluindo = true;
-  state.ordens.push({ id: state.idSeq++, tipo: 'evoluir', torre: t.tipo, cx: t.cx, cy: t.cy, custo, progresso: 0,
-    iniciada: true, torreId: t.id, ruinaId: 0, ruina: null, alvo: t.nivel + 1, ramo: t.nivel === 2 ? ramo : -1 });
+  if (semOuro(custo, t.cx, t.cy)) return;
+  state.ouro -= custo;
+  iniciarObra(t, { tipo: 'evoluir', custo, total: tune.tempo_evoluir, nivel: t.nivel + 1, ramo: t.nivel === 2 ? ramo : -1 });
   tocar('clique');
 }
-function cancelarOrdem(o, msg) {
-  state.ordens = state.ordens.filter(x => x !== o);
-  state.ouro += o.custo;
-  if (o.tipo === 'evoluir') {
-    const t = torrePorId(o.torreId);
-    if (t) t.evoluindo = false;
-  } else if (o.iniciada) {
-    state.torres = state.torres.filter(t => t.id !== o.torreId);
-    if (o.ruina) state.ruinas.push(Object.assign({}, o.ruina, { reservada: false }));
+/** Desfaz a obra e devolve o ouro inteiro: o andaime some (e a ruína volta); a evolução para. */
+function cancelarObra(t, msg) {
+  const o = t.obra;
+  if (!o) return;
+  t.obra = null; state.ouro += o.custo;
+  if (o.tipo === 'evoluir') t.evoluindo = false;
+  else {
+    state.torres = state.torres.filter(x => x !== t);
+    if (o.ruina) state.ruinas.push(o.ruina);
+    if (state.sel && state.sel.id === t.id) state.sel = null;
     recalcular();
-  } else if (o.tipo === 'reerguer') {
-    const r = state.ruinas.find(x => x.id === o.ruinaId);
-    if (r) r.reservada = false;
   }
-  if (state.sel && (state.sel.id === o.id || state.sel.id === o.torreId)) state.sel = null;
   state.versao++;
-  if (msg) aviso(msg, o.cx + 0.5, o.cy + 0.3, COR_AVISO.texto);
+  if (msg) aviso(msg + o.custo, t.cx + 0.5, t.cy + 0.3, COR_AVISO.texto);
 }
 function venderTorre(t) {
-  if (t.estado === 'obra') {
-    const o = state.ordens.find(x => x.torreId === t.id);
-    if (o) cancelarOrdem(o, 'Obra cancelada: +' + o.custo);
-    return;
-  }
-  let volta = valorVenda(t);
-  for (const o of state.ordens.filter(x => x.tipo === 'evoluir' && x.torreId === t.id)) {
-    volta += o.custo;
-    state.ordens = state.ordens.filter(x => x !== o);
-  }
+  if (t.estado === 'obra') { cancelarObra(t, 'Obra cancelada: +'); return; }
+  const volta = valorVenda(t) + (t.obra ? t.obra.custo : 0); // a evolução em curso volta inteira
   state.ouro += volta;
   state.torres = state.torres.filter(x => x !== t);
   if (state.sel && state.sel.id === t.id) state.sel = null;
@@ -458,50 +525,27 @@ function venderTorre(t) {
   tocar('moeda');
   recalcular();
 }
-function venderSelecao() {
-  const t = torreSelecionada();
-  if (t) { venderTorre(t); return; }
-  const o = ordemSelecionada();
-  if (o) cancelarOrdem(o, 'Obra cancelada: +' + o.custo);
-}
-function tempoDaOrdem(o) {
-  return o.tipo === 'erguer' ? tune.tempo_erguer : o.tipo === 'reerguer' ? tune.tempo_reconstruir : tune.tempo_evoluir;
-}
-/** O ponto onde o mestre de obras fica para martelar: ao lado da casa, do lado mais perto dele. */
-function pontoDeTrabalho(o, m) {
-  const esq = o.cx + 0.5 - 0.78, dir = o.cx + 0.5 + 0.78;
-  let x;
-  if (esq < 0.25) x = dir;
-  else if (dir > COLS - 0.25) x = esq;
-  else x = Math.abs(m.x - esq) <= Math.abs(m.x - dir) ? esq : dir;
-  return { x, y: Math.min(o.cy + 0.72, LINHAS - 1.3) };
-}
-/** Põe o andaime na casa (fechando-a) quando o mestre de obras chega. */
-function iniciarObra(o) {
-  if (inimigoNaCasa(o.cx, o.cy)) return 'espera';
-  if (cercaria(o.cx, o.cy, false)) { cancelarOrdem(o, 'Obra cancelada: fecharia o caminho'); return 'cancelada'; }
-  let t;
-  if (o.tipo === 'erguer') t = novaTorre(o.torre, o.cx, o.cy, 1, -1, o.custo);
-  else {
-    const r = state.ruinas.find(x => x.id === o.ruinaId);
-    if (!r) { cancelarOrdem(o); return 'cancelada'; }
-    o.ruina = Object.assign({}, r);
-    state.ruinas = state.ruinas.filter(x => x !== r);
-    t = novaTorre(r.tipo, r.cx, r.cy, r.nivel, r.ramo, r.investido);
+function venderSelecao() { const t = torreSelecionada(); if (t) venderTorre(t); }
+function atualizarObras(dt) {
+  for (const t of state.torres) {
+    const o = t.obra;
+    if (!o) continue;
+    o.prog += dt / o.total * multMartelo();
+    o.batida -= dt;
+    if (o.batida <= 0) {
+      o.batida = 0.3;
+      tocar('martelo', 0.1);
+      efeito('faisca', t.cx + 0.5 + (rv() - 0.5) * 0.5, t.cy + 0.55, { dur: 0.25 });
+    }
+    if (o.prog >= 1) concluirObra(t);
   }
-  t.estado = 'obra'; t.vida = t.vidaMax = tune.vida_andaime;
-  state.torres.push(t);
-  o.iniciada = true; o.torreId = t.id;
-  recalcular();
-  return 'ok';
 }
-function concluirOrdem(o) {
-  state.ordens = state.ordens.filter(x => x !== o);
-  const t = torrePorId(o.torreId);
-  if (!t) return;
+function concluirObra(t) {
+  const o = t.obra;
+  t.obra = null;
   if (o.tipo === 'evoluir') {
-    t.nivel = o.alvo;
-    if (o.alvo === 3) t.ramo = o.ramo;
+    t.nivel = o.nivel;
+    if (o.nivel === 3) t.ramo = o.ramo;
     const antes = t.vidaMax;
     t.vidaMax = vidaTorre(t);
     t.vida = Math.min(t.vidaMax, t.vida + Math.max(0, t.vidaMax - antes));
@@ -510,125 +554,56 @@ function concluirOrdem(o) {
   } else {
     t.estado = 'pronta'; t.vidaMax = vidaTorre(t); t.vida = t.vidaMax; t.cd = 0.3;
     if (o.tipo === 'erguer') state.stats.erguidas++;
-    state.primeiraTorre = true;
   }
   t.mostrarAlcance = 1.6;
-  ganharXp(tune.xp_obra);
   efeito('pilar', t.cx + 0.5, t.cy + 0.85, { dur: 0.9, ouro: o.tipo === 'evoluir' });
   for (let k = 0; k < 4; k++) efeito('poeira', t.cx + 0.2 + rv() * 0.6, t.cy + 0.85 + rv() * 0.15, { dur: 0.45 + rv() * 0.2 });
   state.tremor = Math.max(state.tremor, 0.08);
   tocar('erguer');
 }
 
-// ---- O mestre de obras -------------------------------------------------------------------------
-/** A casa logo à frente do mestre de obras (onde o Espaço age), ou null fora do campo. */
-function casaFrente() {
-  const m = state.mestre;
-  let c = Math.floor(m.x), l = Math.floor(m.y);
-  if (m.dir === 'd') c = Math.floor(m.x + 0.7);
-  else if (m.dir === 'e') c = Math.floor(m.x - 0.7);
-  else if (m.dir === 'b') l = Math.floor(m.y + 0.7);
-  else l = Math.floor(m.y - 0.7);
-  return dentroCampo(c, l) ? [c, l] : null;
-}
-function atualizarMestre(dt) {
-  const m = state.mestre, vel = tune.construtor_velocidade * multPasso(), [dx, dy] = m.ent;
-  m.andando = false; m.martelando = false; m.esperando = false;
-  if (dx || dy) { // as setas mandam; a fila espera, e o posto sai: ele fica onde você o deixar
-    m.posto = null;
-    const n = Math.hypot(dx, dy);
-    m.x = limitar(m.x + dx / n * vel * dt, 0.25, COLS - 0.25);
-    m.y = limitar(m.y + dy / n * vel * dt, 1.05, LINHAS - 1.3);
-    if (dx) { m.dir = dx > 0 ? 'd' : 'e'; m.lado = dx; } else m.dir = dy > 0 ? 'b' : 'c';
-    m.andando = true; m.passo += dt;
-    return;
-  }
-  const o = state.ordens[0];
-  if (!o) { if (m.posto) andarAte(m, m.posto[0], m.posto[1], vel, dt); return; }
-  const p = pontoDeTrabalho(o, m), ddx = p.x - m.x, ddy = p.y - m.y, dd = Math.hypot(ddx, ddy);
-  if (dd > 0.04) {
-    const passo = Math.min(dd, vel * dt);
-    m.x += ddx / dd * passo; m.y += ddy / dd * passo;
-    if (Math.abs(ddx) > 0.01) m.lado = ddx > 0 ? 1 : -1;
-    m.dir = m.lado > 0 ? 'd' : 'e';
-    m.andando = true; m.passo += dt;
-    return;
-  }
-  m.lado = o.cx + 0.5 >= m.x ? 1 : -1; m.dir = m.lado > 0 ? 'd' : 'e';
-  if (!o.iniciada) {
-    const r = iniciarObra(o);
-    if (r === 'espera') { m.esperando = true; return; }
-    if (r !== 'ok') return;
-  }
-  m.martelando = true;
-  o.progresso += dt / tempoDaOrdem(o) * multMartelo();
-  m.batida -= dt;
-  if (m.batida <= 0) {
-    m.batida = 0.3;
-    tocar('martelo', 0.08);
-    efeito('faisca', o.cx + 0.5 - m.lado * 0.3, o.cy + 0.55, { dur: 0.25 });
-  }
-  if (o.progresso >= 1) concluirOrdem(o);
-}
-
-/** Um passo do mestre de obras em direção a um ponto (o posto). */
-function andarAte(m, x, y, vel, dt) {
-  const ddx = x - m.x, ddy = y - m.y, dd = Math.hypot(ddx, ddy);
-  if (dd <= 0.04) return;
-  const passo = Math.min(dd, vel * dt);
-  m.x += ddx / dd * passo; m.y += ddy / dd * passo;
-  if (Math.abs(ddx) > 0.01) m.lado = ddx > 0 ? 1 : -1;
-  m.dir = Math.abs(ddx) >= Math.abs(ddy) ? (m.lado > 0 ? 'd' : 'e') : (ddy > 0 ? 'b' : 'c');
-  m.andando = true; m.passo += dt;
-}
-/** Marca o posto do mestre de obras numa casa: ele vai para lá e volta para lá depois das obras. */
-function marcarPosto(c, l) {
-  const m = state.mestre;
-  m.posto = [c + 0.5, Math.min(l + 0.72, LINHAS - 1.3)];
-  state.marcarPosto = false;
-  aviso('Posto marcado', c + 0.5, l + 0.2, COR_AVISO.bom);
-  efeito('anel', c + 0.5, l + 0.72, { dur: 0.45, r: 0.6, cor: '#ffe68a' });
-  tocar('clique');
-}
-
 // ---- Inimigos -----------------------------------------------------------------------------------
+/** A vida de um inimigo comum na onda n: cresce na fase e, no modo sem fim, de forma composta. */
 function multVida(n) {
-  const base = n <= ONDAS_CAMPANHA ? 1 + tune.vida_por_onda * (Math.max(1, n) - 1)
-    : (1 + tune.vida_por_onda * (ONDAS_CAMPANHA - 1)) * Math.pow(1 + tune.vida_sem_fim, n - ONDAS_CAMPANHA);
-  return base * tune.vida_inimigos;
+  const total = totalOndas();
+  const k = n <= total ? 1 + tune.vida_por_onda * (Math.max(1, n) - 1)
+    : (1 + tune.vida_por_onda * (total - 1)) * Math.pow(1 + tune.vida_sem_fim, n - total);
+  return k * MAPA.def.vida * tune.vida_inimigos;
 }
 function vidaDe(tipo, n) {
-  const def = TABELAS.INIMIGOS[tipo];
-  const mult = def.chefe ? multVida(n) / multVida(ONDAS_CAMPANHA) * tune.vida_inimigos : multVida(n);
+  const def = TABELAS.INIMIGOS[tipo], total = totalOndas();
+  const mult = def.chefe ? tune.vida_inimigos * (n > total ? Math.pow(1 + tune.vida_sem_fim, n - total) : 1) : multVida(n);
   return Math.max(1, Math.round(def.vida * mult));
 }
-function criarInimigo(tipo, base) {
+/** Um inimigo novo no portal `ip` (ou nascido de outro, `base`, como os goblins que o Ogro chama). */
+function criarInimigo(tipo, base, ip) {
   const def = TABELAS.INIMIGOS[tipo], vida = vidaDe(tipo, Math.max(1, state.onda));
+  const P = MAPA.portais[(ip || 0) % MAPA.portais.length];
   const e = { id: state.idSeq++, tipo, vida, vidaMax: vida, armadura: def.armadura, voa: !!def.voa,
-    x: 5.5, y: 0.5, de: [5, 0], para: [5, 0], t: 0, dir: 0, lado: 1,
+    x: P[0] + 0.5, y: 0.5, de: [P[0], 0], para: [P[0], 0], t: 0, dir: 0, lado: 1, ox: P[0] + 0.5,
     lento: 1, lentoT: 0, atordoadoT: 0, quebra: 0, quebraT: 0, flash: 0,
-    atacando: 0, golpeT: 0, espera: def.bruto ? tune.aviso_portal : 0,
+    atacando: 0, golpeT: 0, lutando: false, golpeHeroiT: 0, espera: def.bruto ? tune.aviso_portal : 0,
     curaT: def.cura_recarga || 0, chamados: 0, anda: 0, morto: false };
   if (base) {
     e.de = base.de.slice(); e.para = base.para.slice(); e.t = base.t; e.dir = base.dir;
-    e.x = base.x; e.y = base.y; e.espera = 0;
+    e.x = base.x; e.y = base.y; e.ox = base.ox; e.espera = 0;
   }
   if (e.voa) e.y = 0.35;
-  if (!base) efeito('surge', 5.5, 0.6, { dur: 0.55 });
+  if (!base) efeito('surge', P[0] + 0.5, 0.6, { dur: 0.55 });
   state.inimigos.push(e);
   state.vistos[tipo] = true;
-  if (def.chefe) { tocar('rugido', 0.5); aviso('O Ogro Rei chegou!', 5.5, 1.4, COR_AVISO.ruim); state.tremor = 0.4; }
+  if (def.chefe) { tocar('rugido', 0.5); aviso('O Ogro Rei chegou!', P[0] + 0.5, 1.4, COR_AVISO.ruim); state.tremor = 0.4; }
   return e;
 }
 function velocidade(e) {
   return TABELAS.INIMIGOS[e.tipo].vel * tune.velocidade_inimigos * (e.lentoT > 0 ? e.lento : 1);
 }
 function armaduraDe(e) { return Math.max(0, e.armadura - (e.quebraT > 0 ? e.quebra : 0)); }
-/** Todo dano em inimigo passa aqui. op.magico e op.perfura ignoram a armadura. */
+/** Todo dano em inimigo passa aqui. op.magico e op.perfura ignoram a armadura; op.heroi já vem com os bônus do herói. */
 function ferir(e, dano, op) {
   if (e.morto) return;
   op = op || {};
-  let d = dano * tune.dano_torres;
+  let d = dano * (op.heroi ? 1 : multDanoTorres());
   if (!op.magico && !op.perfura) d = Math.max(1, d - armaduraDe(e));
   e.vida -= d;
   if (!op.semBrilho) e.flash = 0.09;
@@ -651,12 +626,16 @@ function atordoar(e, tempo) {
   if (TABELAS.INIMIGOS[e.tipo].chefe) tempo *= 0.4;
   e.atordoadoT = Math.max(e.atordoadoT, tempo);
 }
+/** A experiência da fase, por origem (abates, ondas, vitoria); vai para o perfil no fim da fase. */
+function ganharXp(origem, v) { if (v > 0) state.xp[origem] += v; }
+/** A experiência ganha nesta fase até agora, já com o bônus da raça. */
+function xpDaFase() { const x = state.xp; return Math.round((x.abates + x.ondas + x.vitoria) * (fichaRaca(perfil).xp || 1)); }
 function matar(e) {
   if (e.morto) return;
   e.morto = true;
   const def = TABELAS.INIMIGOS[e.tipo], ouro = Math.max(1, Math.round(def.ouro * tune.ouro_abates));
   state.ouro += ouro; state.score += 1; state.stats.abates += 1;
-  ganharXp(def.ouro * tune.xp_por_ouro);
+  ganharXp('abates', def.ouro * tune.xp_abate);
   efeito('morte', e.x, e.y, { dur: 0.4, voa: e.voa, chefe: !!def.chefe });
   efeito('moeda', e.x, e.y - 0.3, { dur: 0.6 });
   efeito('alma', e.x, e.y, { dur: 0.9, voa: e.voa });
@@ -673,12 +652,13 @@ function chegarAoCastelo(e) {
   state.tremor = Math.max(state.tremor, 0.25);
   state.dorT = 0.6;
   efeito('impacto', e.x, 10.9, { dur: 0.5 });
-  aviso('-' + def.vidas + (def.vidas > 1 ? ' vidas' : ' vida'), 5.5, 10.5, COR_AVISO.ruim);
+  aviso('-' + def.vidas + (def.vidas > 1 ? ' vidas' : ' vida'), MAPA.portao[0] + 0.5, 10.5, COR_AVISO.ruim);
   tocar('vida', 0.12);
   events.push({ tipo: 'vida', resta: state.vidas });
   if (state.vidas <= 0 && !state.fim) {
     state.fim = 'derrota';
-    state.gained = 'Você resistiu até a onda ' + state.onda + '.';
+    state.gained = state.semFim ? 'Você foi até a onda ' + state.onda + ' no modo sem fim.'
+      : 'Você resistiu até a onda ' + state.onda + ' de ' + totalOndas() + '.';
     events.push({ tipo: 'derrota', onda: state.onda });
     tocar('derrota');
   }
@@ -716,12 +696,14 @@ function moverChao(e, dt) {
   e.x = e.de[0] + 0.5 + (e.para[0] - e.de[0]) * e.t;
   e.y = e.de[1] + 0.5 + (e.para[1] - e.de[1]) * e.t;
 }
+/** O voador vai reto, por cima do labirinto, do seu portal até o portão. */
 function moverVoo(e, dt) {
   const v = velocidade(e);
   e.y += v * dt; e.anda += v * dt;
-  const fase = e.y * 1.4 + e.id * 1.7;
-  e.x = 5.5 + Math.sin(fase) * 0.35;
-  e.lado = Math.cos(fase) >= 0 ? 1 : -1;
+  const gx = MAPA.portao[0] + 0.5, k = limitar((e.y - 0.35) / (11.25 - 0.35), 0, 1);
+  const ang = e.y * 1.4 + e.id * 1.7;
+  e.x = e.ox + (gx - e.ox) * k + Math.sin(ang) * 0.35;
+  e.lado = gx > e.ox + 0.2 ? 1 : gx < e.ox - 0.2 ? -1 : Math.cos(ang) >= 0 ? 1 : -1;
   if (e.y >= 11.25) chegarAoCastelo(e);
 }
 function atacar(e, def, dt) {
@@ -731,6 +713,17 @@ function atacar(e, def, dt) {
   if (e.golpeT > 0) return;
   e.golpeT = def.golpe_recarga;
   ferirTorre(t, def.golpe * tune.golpe_brutos, e);
+}
+/** O ritmo dos golpes de um inimigo no herói (os brutos usam a recarga do golpe deles). */
+function ritmoLuta(def) { return (def.golpe_recarga || 1) * tune.ritmo_golpe_heroi; }
+/** O inimigo que parou para brigar com o herói: fica de frente e bate no ritmo dele. */
+function lutar(e, def, dt) {
+  const h = state.heroi;
+  e.lado = h.x >= e.x ? 1 : -1;
+  e.golpeHeroiT -= dt * (e.lentoT > 0 ? e.lento : 1);
+  if (e.golpeHeroiT > 0) return;
+  e.golpeHeroiT = ritmoLuta(def);
+  ferirHeroi(def.fere * tune.golpe_no_heroi);
 }
 /** Todo dano em torre passa aqui. */
 function ferirTorre(t, dano, e) {
@@ -747,21 +740,13 @@ function ferirTorre(t, dano, e) {
 function destruirTorre(t) {
   state.torres = state.torres.filter(x => x !== t);
   if (state.sel && state.sel.id === t.id) state.sel = null;
+  const o = t.obra;
   if (t.estado === 'obra') {
-    const o = state.ordens.find(x => x.torreId === t.id);
-    if (o) {
-      state.ordens = state.ordens.filter(x => x !== o);
-      state.ouro += o.custo;
-      if (o.ruina) state.ruinas.push(Object.assign({}, o.ruina, { reservada: false }));
-    }
+    if (o) { state.ouro += o.custo; if (o.ruina) state.ruinas.push(o.ruina); }
     aviso('Andaime derrubado', t.cx + 0.5, t.cy, COR_AVISO.ruim);
   } else {
-    for (const o of state.ordens.filter(x => x.tipo === 'evoluir' && x.torreId === t.id)) {
-      state.ordens = state.ordens.filter(x => x !== o);
-      state.ouro += o.custo;
-    }
-    state.ruinas.push({ id: state.idSeq++, tipo: t.tipo, nivel: t.nivel, ramo: t.ramo, cx: t.cx, cy: t.cy,
-      investido: t.investido, reservada: false });
+    if (o) state.ouro += o.custo; // a evolução em curso volta inteira
+    state.ruinas.push({ id: state.idSeq++, tipo: t.tipo, nivel: t.nivel, ramo: t.ramo, cx: t.cx, cy: t.cy, investido: t.investido });
     state.stats.derrubadas++;
     aviso('Torre derrubada!', t.cx + 0.5, t.cy, COR_AVISO.ruim);
     events.push({ tipo: 'torre_derrubada', cx: t.cx, cy: t.cy });
@@ -799,6 +784,9 @@ function conferirChamado(e, def) {
   }
 }
 function atualizarInimigos(dt) {
+  const h = state.heroi, vivo = !h.morto, contato = tune.heroi_contato, max = maxSegura();
+  let segurando = 0;
+  if (vivo) for (const e of state.inimigos) if (e.lutando && !e.morto) segurando++;
   for (const e of state.inimigos) {
     if (e.morto) continue;
     const def = TABELAS.INIMIGOS[e.tipo];
@@ -809,8 +797,16 @@ function atualizarInimigos(dt) {
     if (e.atordoadoT > 0) { e.atordoadoT -= dt; continue; }
     if (def.cura) curarVizinhos(e, def, dt);
     if (def.chama) conferirChamado(e, def);
-    if (e.voa) moverVoo(e, dt);
-    else if (e.atacando) atacar(e, def, dt);
+    if (e.voa) { moverVoo(e, dt); continue; }
+    const perto = vivo && Math.hypot(e.x - h.x, e.y - h.y);
+    if (e.lutando) { // o herói se afastou ou caiu: o inimigo segue a trilha
+      if (!vivo || perto > contato + 0.5) { e.lutando = false; segurando = Math.max(0, segurando - 1); }
+      else { lutar(e, def, dt); continue; }
+    } else if (vivo && def.fere > 0 && segurando < max && perto <= contato) {
+      e.lutando = true; e.golpeHeroiT = 0.35; segurando++;
+      continue;
+    }
+    if (e.atacando) atacar(e, def, dt);
     else moverChao(e, dt);
   }
   state.inimigos = state.inimigos.filter(e => !e.morto);
@@ -834,14 +830,15 @@ function alvo(ox, oy, alcance, ar) {
 }
 function prever(e, tempo) {
   if (e.voa) return [e.x, e.y + velocidade(e) * tempo];
+  if (e.lutando || e.atacando) return [e.x, e.y];
   const s = Math.min(velocidade(e) * tempo, 1 - e.t) * 0.8;
   return [e.x + (e.para[0] - e.de[0]) * s, e.y + (e.para[1] - e.de[1]) * s];
 }
 function disparar(t) {
-  const s = dadosTorre(t), ox = t.cx + 0.5, oy = t.cy + 0.5;
+  const s = dadosTorre(t), ox = t.cx + 0.5, oy = t.cy + 0.5, alc = alcanceDe(s);
   switch (t.tipo) {
     case 'arqueiros': {
-      const e = alvo(ox, oy, s.alcance, true);
+      const e = alvo(ox, oy, alc, true);
       if (!e) return false;
       state.tiros.push({ k: s.perfura ? 'virote' : 'flecha', x: ox, y: oy - 0.75, alvo: e.id, ax: e.x, ay: e.y,
         dano: s.dano, perfura: !!s.perfura, ang: 0 });
@@ -849,7 +846,7 @@ function disparar(t) {
       return true;
     }
     case 'catapulta': {
-      const e = alvo(ox, oy, s.alcance, false);
+      const e = alvo(ox, oy, alc, false);
       if (!e) return false;
       const [px, py] = prever(e, tune.voo_pedra);
       state.tiros.push({ k: 'pedra', x0: ox, y0: oy - 0.7, x1: px, y1: py, t: 0, dur: tune.voo_pedra,
@@ -861,15 +858,15 @@ function disparar(t) {
       if (s.pulso) {
         let algum = false;
         for (const e of state.inimigos) {
-          if (e.morto || Math.hypot(e.x - ox, e.y - oy) > s.alcance) continue;
+          if (e.morto || Math.hypot(e.x - ox, e.y - oy) > alc) continue;
           ferir(e, s.dano, { magico: true }); lentificar(e, s.lento, s.lento_tempo); algum = true;
         }
         if (!algum) return false;
-        efeito('anel', ox, oy, { dur: 0.5, r: s.alcance, cor: '#a6daff' });
+        efeito('anel', ox, oy, { dur: 0.5, r: alc, cor: '#a6daff' });
         tocar('gelo', 0.1);
         return true;
       }
-      const e = alvo(ox, oy, s.alcance, true);
+      const e = alvo(ox, oy, alc, true);
       if (!e) return false;
       state.tiros.push({ k: s.quebra ? 'lanca' : 'gelo', x: ox, y: oy - 0.75, alvo: e.id, ax: e.x, ay: e.y,
         dano: s.dano, lento: s.lento, lentoT: s.lento_tempo, quebra: s.quebra || 0, quebraT: s.quebra_tempo || 0, ang: 0 });
@@ -877,7 +874,7 @@ function disparar(t) {
       return true;
     }
     case 'raio': {
-      const e = alvo(ox, oy, s.alcance, true);
+      const e = alvo(ox, oy, alc, true);
       if (!e) return false;
       const pts = [[ox, oy - 0.85]], atingidos = new Set();
       let atual = e, dano = s.dano;
@@ -903,12 +900,12 @@ function disparar(t) {
       if (s.todos) {
         let algum = false;
         for (const e of state.inimigos) {
-          if (e.morto || e.voa || Math.hypot(e.x - ox, e.y - oy) > s.alcance) continue;
+          if (e.morto || e.voa || Math.hypot(e.x - ox, e.y - oy) > alc) continue;
           ferir(e, s.dano); efeito('corte', e.x, e.y - 0.3, { dur: 0.2 }); algum = true;
         }
         if (!algum) return false;
       } else {
-        const e = alvo(ox, oy, s.alcance, false);
+        const e = alvo(ox, oy, alc, false);
         if (!e) return false;
         ferir(e, s.dano); efeito('corte', e.x, e.y - 0.3, { dur: 0.2 });
       }
@@ -922,9 +919,9 @@ function atualizarTorres(dt) {
   for (const t of state.torres) t.pressa = 0;
   for (const a of state.torres) { // santuários: curam e (no Altar) apressam quem está em volta
     if (a.estado !== 'pronta' || a.tipo !== 'santuario') continue;
-    const s = dadosTorre(a);
+    const s = dadosTorre(a), alc = alcanceDe(s);
     for (const t of state.torres) {
-      if (t.estado !== 'pronta' || Math.hypot(t.cx - a.cx, t.cy - a.cy) > s.alcance) continue;
+      if (t.estado !== 'pronta' || Math.hypot(t.cx - a.cx, t.cy - a.cy) > alc) continue;
       if (s.pressa && t !== a) t.pressa = Math.max(t.pressa, s.pressa);
       if (t.vida < t.vidaMax) { t.vida = Math.min(t.vidaMax, t.vida + s.cura * dt); t.curando = 0.3; }
     }
@@ -968,8 +965,8 @@ function atualizarTiros(dt) {
   state.tiros = state.tiros.filter(p => !p.fim);
 }
 function acertar(p, e) {
-  if (p.k === 'flecha' || p.k === 'virote') { ferir(e, p.dano, { perfura: p.perfura }); return; }
-  if (p.k === 'dardo') { ferir(e, p.dano, { magico: true }); efeito('estalo', e.x, e.y - 0.35, { dur: 0.25 }); return; }
+  if (p.k === 'flecha' || p.k === 'virote') { ferir(e, p.dano, { perfura: p.perfura, heroi: p.heroi }); return; }
+  if (p.k === 'dardo') { ferir(e, p.dano, { magico: true, heroi: p.heroi }); efeito('estalo', e.x, e.y - 0.35, { dur: 0.25 }); return; }
   ferir(e, p.dano);
   lentificar(e, p.lento, p.lentoT);
   if (p.quebra) { e.quebra = p.quebra; e.quebraT = p.quebraT; }
@@ -996,7 +993,8 @@ function atualizarFogos(dt) {
 
 // ---- Ondas --------------------------------------------------------------------------------------
 function composicao(n) {
-  if (n <= ONDAS_CAMPANHA) return TABELAS.ONDAS[n - 1].map(g => Object.assign({}, g));
+  const L = MAPA.def.ondas;
+  if (n <= L.length) return L[n - 1].map(g => Object.assign({}, g));
   return gerarOndaSemFim(n);
 }
 /** Uma onda do modo sem fim: grupos sorteados até gastar a ameaça da onda. */
@@ -1013,26 +1011,26 @@ function gerarOndaSemFim(n) {
   if (n % S.chefe_a_cada === 0) grupos.splice(Math.floor(grupos.length / 2), 0, { tipo: 'ogro', n: 1, cada: 1, espera: 2 });
   return grupos;
 }
-/** Os instantes de entrada de cada inimigo da onda. */
+/** Os instantes de entrada de cada inimigo da onda e o portal de cada um (sem portal marcado, eles se revezam). */
 function montarAgenda(grupos) {
-  const lista = [], ritmo = tune.ritmo_entrada;
-  let t = 0;
+  const lista = [], ritmo = tune.ritmo_entrada, np = MAPA.portais.length;
+  let t = 0, vez = 0;
   grupos.forEach((g, i) => {
     if (i > 0) t += grupos[i - 1].cada * ritmo + (g.espera || 0);
     for (let k = 0; k < g.n; k++) {
-      lista.push({ t, tipo: g.tipo });
+      lista.push({ t, tipo: g.tipo, portal: g.portal !== undefined ? g.portal % np : vez++ % np });
       if (k < g.n - 1) t += g.cada * ritmo;
     }
   });
   return lista;
 }
 function chamarOnda(cedo) {
-  if (state.fase !== 'preparo' || state.fim) return;
+  if (state.etapa !== 'preparo' || state.fim) return;
   if (cedo && state.onda >= 1 && state.contagem > 0) {
     const b = Math.floor(tune.bonus_chamar_cedo * state.contagem);
     if (b > 0) { state.ouro += b; aviso('+' + b + ' de ouro por chamar cedo', 5.5, 2.2, COR_AVISO.ouro); }
   }
-  state.onda += 1; state.fase = 'onda';
+  state.onda += 1; state.etapa = 'onda';
   state.agenda = montarAgenda(state.proxima); state.agendaI = 0; state.agendaT = -1; // 1 s de runas antes do primeiro
   state.fichaFixa = '';
   tocar('trompa', 0.5);
@@ -1040,25 +1038,31 @@ function chamarOnda(cedo) {
 }
 function fimDaOnda() {
   const n = state.onda, b = Math.round(tune.bonus_onda + tune.bonus_onda_por_numero * n);
+  const xo = Math.round(tune.xp_onda + tune.xp_onda_por_numero * n);
   state.ouro += b;
-  state.vencida = { n, b, t: 0 }; // a faixa dourada de onda vencida
+  ganharXp('ondas', xo);
+  state.ondasVencidas = n;
+  state.vencida = { n, b, xp: Math.round(xo * (fichaRaca(perfil).xp || 1)), t: 0 }; // a faixa dourada de onda vencida
   for (let k = 0; k < 10; k++) efeito('estrela', 1 + rv() * 9, 4.4 + rv() * 2, { dur: 0.9 + rv() * 0.6 });
   for (const t of state.torres) if (t.estado === 'pronta') t.vida = t.vidaMax;
-  salvarRecorde(n);
-  state.fase = 'preparo'; state.contagem = tune.pausa_entre_ondas;
+  state.etapa = 'preparo'; state.contagem = tune.pausa_entre_ondas;
   state.tiros = []; state.fogos = []; state.fichaFixa = '';
   state.proxima = composicao(n + 1);
   const novo = state.proxima.find(g => !state.vistos[g.tipo]);
   if (novo) state.fichaFixa = novo.tipo; // um inimigo novo vem aí: a ficha dele já fica aberta
   events.push({ tipo: 'onda_vencida', n });
-  if (n === ONDAS_CAMPANHA && !state.semFim) {
-    state.fim = 'vitoria';
-    state.gained = 'O Ogro Rei caiu e as 10 ondas foram contidas.';
-    tocar('vitoria');
-  } else tocar('fanfarra');
+  if (n === totalOndas() && !state.semFim) vencerFase();
+  else tocar('fanfarra');
+}
+function vencerFase() {
+  state.fim = 'vitoria';
+  ganharXp('vitoria', Math.round(tune.xp_vitoria + tune.xp_vitoria_por_fase * state.fase));
+  state.gained = 'As ' + totalOndas() + ' ondas de ' + MAPA.def.nome + ' foram contidas.';
+  tocar('vitoria');
+  events.push({ tipo: 'vitoria', fase: state.fase });
 }
 function atualizarOnda(dt) {
-  if (state.fase === 'preparo') {
+  if (state.etapa === 'preparo') {
     if (state.onda >= 1) {
       state.contagem -= dt;
       state.runas = Math.min(6, Math.floor(6 * (1 - Math.max(0, state.contagem) / tune.pausa_entre_ondas)));
@@ -1069,10 +1073,42 @@ function atualizarOnda(dt) {
   state.runas = state.agendaT < 0 ? Math.max(state.runas, Math.min(6, 1 + Math.floor((state.agendaT + 1) * 6))) : 6;
   state.agendaT += dt;
   while (state.agendaI < state.agenda.length && state.agenda[state.agendaI].t <= state.agendaT) {
-    criarInimigo(state.agenda[state.agendaI].tipo);
+    const a = state.agenda[state.agendaI];
+    criarInimigo(a.tipo, null, a.portal);
     state.agendaI++;
   }
   if (state.agendaI >= state.agenda.length && state.inimigos.length === 0) fimDaOnda();
+}
+
+// ---- O fim da fase: a experiência vai para o perfil ------------------------------------------------------
+/** Leva o que a fase rendeu para o perfil, uma vez só: a experiência (só uma parte quando a fase cai
+ *  ou é largada), as estrelas e o recorde do modo sem fim. Devolve o resumo que a tela mostra. */
+function encerrarFase() {
+  if (state.resultado) return state.resultado;
+  const venceu = state.fim === 'vitoria', semFim = state.semFim;
+  const bruto = xpDaFase(), frac = venceu || semFim ? 1 : tune.xp_derrota, ganho = Math.round(bruto * frac);
+  const antes = nivelDe(perfil.xp);
+  perfil.xp += ganho;
+  const depois = nivelDe(perfil.xp);
+  let estrelas = 0;
+  if (venceu) {
+    const f = state.vidas / tune.vidas_iniciais;
+    estrelas = f >= tune.estrelas_3 ? 3 : f >= tune.estrelas_2 ? 2 : 1;
+    perfil.estrelas[state.fase] = Math.max(perfil.estrelas[state.fase] || 0, estrelas);
+  }
+  if (semFim) perfil.recordes[state.fase] = Math.max(perfil.recordes[state.fase] || 0, state.ondasVencidas);
+  salvarPerfil();
+  state.resultado = { venceu, semFim, bruto, frac, ganho, antes, depois, estrelas, pontos: pontosLivres(perfil) };
+  events.push({ tipo: 'fim_da_fase', ganho, nivel: depois });
+  return state.resultado;
+}
+/** Largar a fase pela pausa: conta como derrota (guarda a parte da experiência). */
+function largarFase() { if (!state.fim) state.fim = 'largou'; return encerrarFase(); }
+/** Depois da vitória: a mesma fase segue com ondas sorteadas; a experiência volta a contar do zero. */
+function continuarSemFim() {
+  state.fim = ''; state.semFim = true; state.resultado = null;
+  state.xp = { abates: 0, ondas: 0, vitoria: 0 };
+  state.etapa = 'preparo'; state.contagem = tune.pausa_entre_ondas;
 }
 
 // ---- Efeitos e avisos (só aparência; rodam no passo para ficarem iguais em toda partida) -----------
@@ -1094,7 +1130,6 @@ function atualizarEfeitos(dt) {
   if (state.tremor > 0) state.tremor = Math.max(0, state.tremor - dt);
   if (state.dorT > 0) state.dorT = Math.max(0, state.dorT - dt);
   if (state.vencida) { state.vencida.t += dt; if (state.vencida.t > 2.4) state.vencida = null; }
-  if (state.subiu) { state.subiu.t += dt; if (state.subiu.t > 2.6) state.subiu = null; }
   if (state.recusa) { state.recusa.t -= dt; if (state.recusa.t <= 0) state.recusa = null; }
   for (const t of state.torres) {
     if (t.flash > 0) t.flash = Math.max(0, t.flash - dt);
@@ -1108,24 +1143,24 @@ function atualizarEfeitos(dt) {
 
 // ---- Comandos do jogador ---------------------------------------------------------------------------
 function escolherPincel(tipo) { state.pincel = tipo; state.sel = null; tocar('clique'); }
-/** Espaço, clique ou toque numa casa: abre a torre ou a obra que está ali, reergue a ruína ou ergue a torre escolhida. */
+/** Espaço, clique ou toque numa casa: abre a torre que está ali, reergue a ruína ou ergue a torre escolhida. */
 function agirNaCasa(cel) {
   if (!cel) return;
   const [c, l] = cel;
   if (!dentroCampo(c, l)) return;
   state.armado = '';
+  const b = bloqueio(c, l);
+  if (b) { recusar(c, l, b === 2 ? 'Água: não dá para construir' : 'Rocha: não dá para construir'); return; }
   const t = torreEm(c, l);
   if (t) { state.sel = { k: 'torre', id: t.id }; tocar('clique'); return; }
-  const o = ordemEm(c, l);
-  if (o) { state.sel = { k: 'ordem', id: o.id }; tocar('clique'); return; }
   const r = ruinaEm(c, l);
   if (r) { pedirReerguer(r); return; }
   pedirErguer(c, l);
 }
 /** No toque, gastar ouro pede dois toques: o primeiro mostra o preço e o caminho novo. */
 function pedeConfirmacao(cel) {
-  const [c, l] = cel, r = ruinaEm(c, l);
-  return !torreEm(c, l) && !ordemEm(c, l) && !(r && r.reservada);
+  const [c, l] = cel;
+  return !torreEm(c, l) && !bloqueio(c, l);
 }
 function acionar(b, toque) {
   if (toque && (b.acao === 'evoluir' || b.acao === 'vender')) { // o primeiro toque só mostra o que vai acontecer
@@ -1137,14 +1172,12 @@ function acionar(b, toque) {
   else if (b.acao === 'onda') chamarOnda(true);
   else if (b.acao === 'rapido') state.rapido = !state.rapido;
   else if (b.acao === 'pausa') state.pedirPausa = true;
-  else if (b.acao === 'som') setMuted(!muted);
   else if (b.acao === 'evoluir') pedirEvolucao(torreSelecionada(), b.ramo);
   else if (b.acao === 'vender') venderSelecao();
   else if (b.acao === 'ficha') { state.fichaFixa = state.fichaFixa === b.tipo ? '' : b.tipo; state.sel = null; state.mira = null; }
   else if (b.acao === 'erguer') { const m = state.mira; state.mira = null; agirNaCasa(m); }
-  else if (b.acao === 'desistir') { state.mira = null; state.sel = null; state.marcarPosto = false; }
-  else if (b.acao === 'heroi') { state.sel = heroiSelecionado() ? null : { k: 'heroi' }; state.mira = null; state.fichaFixa = ''; state.marcarPosto = false; }
-  else if (b.acao === 'posto') state.marcarPosto = !state.marcarPosto;
+  else if (b.acao === 'desistir') { state.mira = null; state.sel = null; }
+  else if (b.acao === 'heroi') { state.sel = heroiSelecionado() ? null : { k: 'heroi' }; state.mira = null; state.fichaFixa = ''; }
   tocar('clique', 0.03);
 }
 function clicar(c) {
@@ -1152,7 +1185,6 @@ function clicar(c) {
   const b = botaoEm(c.x, c.y);
   if (b) { acionar(b, c.toque); return; }
   const cel = casaNoPonto(c.x, c.y);
-  if (state.marcarPosto) { if (cel) marcarPosto(cel[0], cel[1]); else state.marcarPosto = false; return; }
   if (!cel) { state.mira = null; state.armado = ''; return; }
   state.mouseT = c.toque ? -99 : state.t;
   if (c.toque && pedeConfirmacao(cel)) {
@@ -1174,16 +1206,16 @@ function tratarEntrada() {
   if (pressed('KeyZ')) pedirEvolucao(torreSelecionada(), 0);
   if (pressed('KeyX')) pedirEvolucao(torreSelecionada(), 1);
   if (pressed('KeyV') || pressed('Delete') || pressed('Backspace')) venderSelecao();
-  if (pressed('Escape')) { state.sel = null; state.mira = null; state.marcarPosto = false; }
-  if (pressed('KeyH')) { state.sel = heroiSelecionado() ? null : { k: 'heroi' }; state.mira = null; state.marcarPosto = false; }
-  const dx = (down.has('ArrowRight') ? 1 : 0) - (down.has('ArrowLeft') ? 1 : 0);
-  const dy = (down.has('ArrowDown') ? 1 : 0) - (down.has('ArrowUp') ? 1 : 0);
-  state.mestre.ent = [dx, dy];
-  if (dx || dy) state.mouseT = -99;
+  if (pressed('Escape')) { state.sel = null; state.mira = null; }
+  if (pressed('KeyH')) { state.sel = heroiSelecionado() ? null : { k: 'heroi' }; state.mira = null; }
+  // o herói anda pelas setas (ou WASD) e pelo controle redondo da tela
+  const kx = (down.has('ArrowRight') || down.has('KeyD') ? 1 : 0) - (down.has('ArrowLeft') || down.has('KeyA') ? 1 : 0);
+  const ky = (down.has('ArrowDown') || down.has('KeyS') ? 1 : 0) - (down.has('ArrowUp') || down.has('KeyW') ? 1 : 0);
+  state.heroi.ent = kx || ky ? [kx, ky] : controle.ativo ? [controle.dx, controle.dy] : [0, 0];
+  if (kx || ky) state.mouseT = -99;
   for (const c of cliques) clicar(c);
   if (state.mira && !pedeConfirmacao(state.mira)) state.mira = null; // a casa mirada ganhou uma obra
   if (state.armado && !torreSelecionada()) state.armado = '';
-  if (state.marcarPosto && !heroiSelecionado()) state.marcarPosto = false;
 }
 
 // ---- O passo do jogo ----------------------------------------------------------------------------
@@ -1196,7 +1228,7 @@ function atualizarJogo(dt) {
 function simular(dt) {
   state.t += dt;
   atualizarOnda(dt);
-  atualizarMestre(dt);
+  atualizarObras(dt);
   atualizarHeroi(dt);
   atualizarTorres(dt);
   atualizarInimigos(dt);
@@ -1207,37 +1239,33 @@ function simular(dt) {
 
 // ---- Dicas (ensinam fazendo, uma de cada vez) ----------------------------------------------------
 function dicaAtual() {
-  const s = state, toque = ehToque();
-  const verbo = toque ? 'Toque' : 'Clique';
-  if (s.fase === 'preparo') {
+  const s = state, toque = ehToque(), verbo = toque ? 'Toque' : 'Clique';
+  if (s.etapa === 'preparo') {
     if (s.onda === 0) {
-      const total = s.torres.length + s.ordens.filter(o => o.tipo === 'erguer').length;
-      if (total === 0) return toque ? 'Toque numa casa para ver o caminho novo. Toque de novo para erguer.'
-        : 'Clique numa casa para erguer a torre (ou ande com as setas e aperte Espaço).';
-      if (!s.primeiraTorre) return 'O mestre de obras corre até a obra e martela o andaime.';
-      if (total < 5) return 'A trilha desvia das torres. Faça um caminho longo, em zigue-zague.';
+      if (s.fase === 0 && s.torres.length === 0) return toque ? 'Toque numa casa para ver o caminho novo. Toque de novo para erguer.'
+        : 'Clique numa casa para erguer a torre escolhida embaixo.';
+      if (s.fase === 0 && !s.andou) return toque ? 'Arraste o controle redondo, à esquerda, para andar com o herói.'
+        : 'Ande com o herói pelas setas ou WASD. Ele ataca sozinho.';
+      if (s.fase === 0 && s.torres.length < 5) return 'A trilha desvia das torres. Faça um caminho longo, em zigue-zague.';
+      if (MAPA.portais.length > 1 && s.torres.length < 4) return 'Dois portais: os inimigos vêm pelos dois lados.';
       return toque ? 'Pronto? Toque em Chamar para trazer a onda 1.' : 'Pronto? Aperte N ou o botão Chamar para trazer a onda 1.';
     }
     const novos = s.proxima.map(g => g.tipo).filter(tipo => !s.vistos[tipo]);
     if (novos.includes('ogro')) return 'O Ogro Rei vem aí: derruba paredes e chama goblins quando apanha.';
     if (novos.includes('orc')) return 'Orcs derrubam a parede que os faz dar a volta. A ruína vira brecha: reerga-a.';
-    if (novos.includes('morcego')) return 'Morcegos voam reto pelo meio. Só Arqueiros, Gelo e Raio os acertam.';
+    if (novos.includes('morcego')) return 'Morcegos voam reto até o portão. Só Arqueiros, Gelo e Raio os acertam.';
     if (novos.includes('esqueleto')) return 'Esqueletos têm escudo. Raio e Balestra passam por ele.';
     if (novos.includes('xama')) return 'Xamãs curam quem está perto. Derrube-os primeiro.';
     if (novos.includes('lobo')) return 'Lobos são rápidos: caminho longo e Gelo os seguram.';
-    if (s.ruinas.some(r => !r.reservada)) return verbo + ' na ruína para reerguê-la pela metade do preço.';
-    const h = s.heroi;
-    if (h.guerra && !s.mestre.posto && h.golpes < 12) return h.guerra === 'clerigo'
-      ? (toque ? 'O Clérigo abençoa as torres perto dele. Toque no emblema dele e marque um posto.'
-        : 'O Clérigo abençoa as torres perto dele. Leve-o com as setas para o meio delas.')
-      : (toque ? 'O mestre de obras agora luta. Toque no emblema dele e marque um posto na trilha.'
-        : 'O mestre de obras agora luta. Leve-o com as setas para perto da trilha.');
+    if (s.ruinas.length) return verbo + ' na ruína para reerguê-la pela metade do preço.';
     if (!s.torres.some(t => t.nivel >= 2)) return toque ? 'Toque numa torre e depois em Evoluir.' : 'Clique numa torre e aperte U para evoluí-la.';
     if (!s.torres.some(t => t.nivel >= 3)) return toque ? 'Na torre de nível 2, escolha um dos dois ramos.' : 'Na torre de nível 2, Z e X escolhem um dos dois ramos.';
     return '';
   }
-  if (s.ruinas.some(r => !r.reservada)) return 'Uma torre caiu e abriu uma brecha. ' + verbo + ' na ruína para reerguê-la!';
-  if (s.onda === 1 && s.agendaT < 7) return 'As torres atiram sozinhas. Cada abate paga ouro e experiência.';
-  if (s.heroi.nivel === 1 && s.onda <= 2) return 'Obras e abates dão experiência. No nível 2 o mestre de obras escolhe um ofício.';
+  const h = s.heroi;
+  if (h.morto) return 'O herói caiu. Ele volta no portão em ' + Math.max(1, Math.ceil(h.renascerT)) + ' s.';
+  if (s.ruinas.length) return 'Uma torre caiu e abriu uma brecha. ' + verbo + ' na ruína para reerguê-la!';
+  if (s.fase === 0 && s.onda === 1 && s.agendaT < 9) return 'O herói e as torres atacam sozinhos. Leve o herói para perto da trilha.';
+  if (s.fase === 0 && s.onda === 2 && s.agendaT < 9) return 'Cada abate e cada onda dão experiência. Entre as fases, ela evolui o herói.';
   return '';
 }

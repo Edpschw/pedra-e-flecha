@@ -28,11 +28,11 @@
 <body>
 <canvas id="game"></canvas>
 <div id="girar">Gire o celular para jogar em pé.</div>
-<script src="config.js?v=1"></script>
+<script src="config.js?v=2"></script>
 <script src="fonte.js?v=1"></script>
-<script src="arte.js?v=1"></script>
-<script src="som.js?v=1"></script>
-<script src="jogo.js?v=2"></script>
+<script src="arte.js?v=2"></script>
+<script src="som.js?v=2"></script>
+<script src="jogo.js?v=3"></script>
 <script>
 'use strict';
 // A tela do Pedra e Flecha, em pé, para o celular. As regras ficam em jogo.js, a arte em arte.js,
@@ -51,9 +51,11 @@ const CONTROLS = [              // shown on the title screen
   'Toque de novo: o mestre de obras ergue a torre.',
   'Toque numa torre: evoluir, escolher o ramo, vender.',
   'Chamar: a onda vem já, com ouro extra.',
+  'Obras e abates dão nível ao mestre de obras.',
+  'Toque no emblema dele, no muro, e marque um posto.',
   'No computador: clique, setas e Espaço, 1 a 6,',
   'U para evoluir, Z ou X para o ramo, V para vender,',
-  'N chama a onda, F acelera, P pausa, M tira o som.',
+  'N chama a onda, F acelera, P pausa, M som, H mestre.',
 ];
 const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
 const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
@@ -241,6 +243,7 @@ const FAIXA = { y: 420, h: 34 };             // chamar a onda e o que vem nela
 const LOJA = { y: 458, h: 60 };              // as seis torres
 const INFO = { x: 4, y: 522, w: 352, h: 114 }; // a torre aberta, a casa mirada, a ficha ou a dica
 const OURO_HUD = { x: 207, y: 15 };          // onde as moedas pousam
+const EMBLEMA = { x: BX + 2, y: BY + 11 * TAM + 4, w: 126, h: 25 }; // o mestre de obras, no muro do castelo
 
 // ---- Os botões: o desenho e o toque leem a mesma lista ------------------------------------------
 /** O que a prévia mostra: a próxima onda (na pausa) ou o que ainda falta desta (durante a onda). */
@@ -257,6 +260,8 @@ function botoesHUD() {
   const bs = [];
   bs.push({ acao: 'rapido', x: 288, y: 3, w: 32, h: 25 });
   bs.push({ acao: 'pausa', x: 324, y: 3, w: 32, h: 25 });
+  bs.push(Object.assign({ acao: 'heroi' }, EMBLEMA));
+  if (heroiSelecionado()) bs.push({ acao: 'posto', x: INFO.x + INFO.w - 106, y: INFO.y + 5, w: 100, h: 20 });
   bs.push({ acao: 'onda', x: 4, y: FAIXA.y, w: 158, h: FAIXA.h });
   cartasPrevia().forEach((c, i) => bs.push({ acao: 'ficha', tipo: c.tipo, n: c.n, novo: c.novo, x: 166 + i * 48, y: FAIXA.y, w: 46, h: FAIXA.h }));
   ORDEM_TORRES.forEach((tipo, i) => bs.push({ acao: 'pincel', tipo, x: 4 + i * 59, y: LOJA.y, w: 56, h: LOJA.h }));
@@ -312,7 +317,7 @@ function linhasStats(tipo, s) {
   const T = TABELAS.TORRES[tipo], L = [];
   if (s.cura) L.push(`Cura ${fmt(s.cura)} de vida por s`);
   else L.push(`Dano ${fmt(s.dano * tune.dano_torres)} a cada ${fmt(s.recarga)} s`);
-  L.push(`Alcance ${fmt(s.alcance)} · vida ${Math.round(s.vida * tune.vida_torres)}`);
+  L.push(`Alcance ${fmt(s.alcance)} · vida ${Math.round(s.vida * tune.vida_torres * multVidaTorres())}`);
   const x = [];
   if (!s.cura) x.push(T.ar ? 'acerta voadores' : 'só no chão');
   if (s.area) x.push('em área');
@@ -374,6 +379,7 @@ function desenharCampo(cur) {
   desenharChefe();
   desenharFaixa();
   desenharVencida();
+  desenharSubiu();
   ctx.restore();
 }
 function desenharPortal(t, runas) {
@@ -430,6 +436,7 @@ function desenharChao(cur) {
     }
   }
   if (cur && cur.k === 'vazia' && !cur.bloqueia) desenharAlcance(cur.c + 0.5, cur.l + 0.5, TABELAS.TORRES[s.pincel].niveis[0].alcance, UI.texto);
+  desenharChaoHeroi();
   if (s.recusa) {
     const x = cxPx(s.recusa.c), y = cyPx(s.recusa.l);
     ctx.fillStyle = 'rgba(192, 64, 47, 0.45)'; ctx.fillRect(x, y, TAM, TAM);
@@ -442,6 +449,24 @@ function desenharChao(cur) {
   }
   const sel = tsel || ordemSelecionada();
   if (sel) cantos(cxPx(sel.cx), cyPx(sel.cy), UI.texto);
+}
+
+/** No chão, em volta do mestre de obras: a bandeira do posto, o alcance dele e a bênção do Clérigo. */
+function desenharChaoHeroi() {
+  const h = state.heroi, m = state.mestre, G = fichaGuerra(h), C = fichaConstrucao(h);
+  if (m.posto) {
+    const fx = Math.round(cxPx(m.posto[0])) + 5, fy = Math.round(cyPx(m.posto[1])) + 4;
+    ctx.fillStyle = UI.escuro; ctx.fillRect(fx - 1, fy - 13, 3, 14); ctx.fillRect(fx + 1, fy - 13, 7, 6);
+    ctx.fillStyle = hexa('terra', 3); ctx.fillRect(fx, fy - 12, 1, 12);
+    ctx.fillStyle = hexa('ouro', 2); ctx.fillRect(fx + 1, fy - 12, 6, 4);
+    ctx.fillStyle = hexa('ouro', 3); ctx.fillRect(fx + 1, fy - 12, 6, 1);
+  }
+  if (heroiSelecionado()) {
+    const a = ataqueHeroi(h);
+    if (a) desenharAlcance(m.x, m.y, a.alcance, UI.ouro);
+    if (G && G.aura) desenharAlcance(m.x, m.y, G.aura, UI.bom);
+    if (C && C.reparo) desenharAlcance(m.x, m.y, C.alcance, UI.bom);
+  } else if (G && G.aura) anelPx(cxPx(m.x), cyPx(m.y), G.aura * TAM, 'rgba(255, 230, 150, 0.4)', 5);
 }
 
 // Torres, ruínas, obras, inimigos no chão e o mestre de obras, do fundo para a frente.
@@ -477,6 +502,10 @@ function desenharTorre(t) {
     const k = (state.t * 1.5 + t.id * 0.37) % 1;
     ctx.fillStyle = hexa('gob', 3);
     ctx.fillRect(x + 22, Math.round(base + 22 - k * 10), 3, 1); ctx.fillRect(x + 23, Math.round(base + 21 - k * 10), 1, 3);
+  }
+  if (t.abencoada > 0 && Math.floor(state.t * 5 + t.id) % 3 === 0) { // a bênção do Clérigo: brilhos dourados
+    const k = hash2(t.id, Math.floor(state.t * 5), 31);
+    estrelinha(x + 6 + Math.floor(k * 20), base + 12 + Math.floor(hash2(t.id, Math.floor(state.t * 5), 32) * 16), hexa('ouro', 4));
   }
   if (t.evoluindo) {
     const o = s_ordemDaTorre(t), ativa = o && state.ordens[0] === o && o.progresso > 0;
@@ -521,15 +550,25 @@ function desenharVoadores() {
     if (e.lentoT > 0 && e.flash <= 0) { ctx.globalAlpha = 0.45; ctx.drawImage(esq ? set.ge : set.g, x0, y0); ctx.globalAlpha = 1; }
   }
 }
+/** A figura do mestre de obras neste instante: ataca, martela, anda ou espera. */
+function poseMestre(m, h) {
+  const A = arteHeroi(aparencia(h));
+  if (h.golpeT > 0 && !m.martelando) return A.ataca[0];
+  return m.martelando ? A.martelo[m.batida > 0.15 ? 1 : 0] : m.andando ? A.anda[Math.floor(m.passo * 9) % 4] : A.anda[0];
+}
 function desenharMestre() {
-  const m = state.mestre, px = Math.round(cxPx(m.x)), py = Math.round(cyPx(m.y));
-  const set = m.martelando ? ARTE.mestre.martelo[m.batida > 0.15 ? 1 : 0]
-    : m.andando ? ARTE.mestre.anda[Math.floor(m.passo * 9) % 4] : ARTE.mestre.anda[0];
+  const m = state.mestre, h = state.heroi, px = Math.round(cxPx(m.x)), py = Math.round(cyPx(m.y));
+  const set = poseMestre(m, h);
   ctx.fillStyle = 'rgba(255, 230, 138, 0.45)'; // o anel dourado de quem você controla
   ctx.fillRect(px - 7, py + 8, 14, 1); ctx.fillRect(px - 9, py + 7, 2, 1); ctx.fillRect(px + 7, py + 7, 2, 1);
   sombraChao(px, py + 6, 7);
   ctx.drawImage(m.lado < 0 ? set.e : set.n, px - 16, py + 6 - 28);
-  if (m.esperando && Math.floor(state.t * 3) % 2) escrever('...', px, py - 26, UI.texto, { alinhar: 'c' });
+  if (h.nivel >= 5 && Math.floor(state.t * 3) % 3 === 0) { // o mestre no nível 5 brilha
+    const a = state.t * 2.3;
+    estrelinha(px + Math.cos(a) * 10, py - 12 + Math.sin(a * 1.7) * 9, hexa('ouro', 4));
+  }
+  if (state.marcarPosto && Math.floor(state.t * 3) % 2) escrever('posto?', px, py - 30, UI.ouro, { alinhar: 'c' });
+  else if (m.esperando && Math.floor(state.t * 3) % 2) escrever('...', px, py - 26, UI.texto, { alinhar: 'c' });
 }
 function desenharTiros() {
   for (const p of state.tiros) {
@@ -563,6 +602,10 @@ function desenharTiros() {
       pontoPx(x, y, hexa('gelo', 4));
     } else if (p.k === 'lanca') {
       linhaPx(x - dx * 9, y - dy * 9, x, y, hexa('gelo', 2)); linhaPx(x - dx * 4, y - dy * 4, x, y, hexa('gelo', 4));
+    } else if (p.k === 'dardo') { // o dardo mágico: um cristal azul com rastro roxo
+      pontoPx(x - dx * 7, y - dy * 7, hexa('roxo', 2)); pontoPx(x - dx * 4, y - dy * 4, hexa('roxo', 3));
+      ctx.fillStyle = hexa('gelo', 3); ctx.fillRect(Math.round(x) - 1, Math.round(y), 3, 1); ctx.fillRect(Math.round(x), Math.round(y) - 1, 1, 3);
+      pontoPx(x, y, '#ffffff');
     }
   }
 }
@@ -659,6 +702,22 @@ function desenharEfeitos() {
         }
         break;
       }
+      case 'nivel': { // subiu de nível: anel dourado que abre, coluna de luz e o número
+        const a = k < 0.12 ? k / 0.12 : (1 - k) / 0.88, xr = Math.round(x), yr = Math.round(y);
+        ctx.globalAlpha = 1 - k; anelPx(x, y + 4, 6 + 22 * Math.min(1, k * 2), hexa('ouro', 4), 3);
+        ctx.fillStyle = hexa('ouro', 4);
+        ctx.globalAlpha = a * 0.35; ctx.fillRect(xr - 7, yr - 60, 14, 62);
+        ctx.globalAlpha = a * 0.7; ctx.fillRect(xr - 2, yr - 60, 4, 62);
+        ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
+        escrever('NÍVEL ' + e.n, x, Math.max(2, Math.round(y - 52 - k * 12)), UI.ouro, { alinhar: 'c', escala: 2 });
+        ctx.globalAlpha = 1; break;
+      }
+      case 'estalo':
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6 + e.s) * Math.PI * 2;
+          pontoPx(x + Math.cos(a) * 6 * k, y + Math.sin(a) * 6 * k, i % 2 ? hexa('roxo', 4) : hexa('gelo', 4));
+        }
+        break;
       case 'estrela': {
         const sy = y - k * 18;
         if (k < 0.85 || Math.floor(state.t * 16) % 2) estrelinha(x, sy, Math.floor(e.s * 3) ? hexa('ouro', 4) : '#ffffff');
@@ -742,9 +801,14 @@ function desenharLuzes(t, emOnda, soAmbiente) {
     if (tw.tiroT > 0) halo(x, topo + 12, 12, COR_TIRO[tw.tipo] || '255, 240, 200', tw.tiroT / 0.14 * 0.55);
   }
   for (const f of state.fogos) halo(cxPx(f.x), cyPx(f.y), f.r * TAM * 1.3, '255, 120, 40', 0.4 * (1 - f.t / f.dur) + 0.06 * Math.sin(t * 17 + f.x));
+  const h = state.heroi, m = state.mestre, hx = cxPx(m.x), hy = cyPx(m.y), G = fichaGuerra(h);
+  if (h.nivel >= 5) halo(hx, hy - 10, 20, '255, 214, 120', 0.24 + 0.06 * Math.sin(t * 4));
+  if (G && G.aura) halo(hx, hy, G.aura * TAM, '255, 230, 150', 0.09 + 0.03 * Math.sin(t * 2));
+  if (h.guerra === 'mago' && h.golpeT > 0) halo(hx + m.lado * 8, hy - 28, 14, '160, 140, 255', h.golpeT / 0.22 * 0.6);
   for (const p of state.tiros) {
     const x = cxPx(p.x), y = cyPx(p.y);
     if (p.k === 'gelo' || p.k === 'lanca') halo(x, y, 8, '150, 210, 255', 0.5);
+    else if (p.k === 'dardo') halo(x, y, 7, '170, 150, 255', 0.6);
     else if (p.k === 'pedra' && p.fogo) { const k = Math.min(1, p.t / p.dur); halo(x, y - 88 * k * (1 - k), 9, '255, 140, 50', 0.55); }
   }
   for (const e of state.efeitos) {
@@ -754,6 +818,8 @@ function desenharLuzes(t, emOnda, soAmbiente) {
     else if (e.k === 'pilar') halo(x, y - 14, 30, e.ouro ? '255, 210, 110' : '255, 246, 220', 0.5 * (1 - k));
     else if (e.k === 'impacto') halo(x, y, 26, '255, 70, 50', 0.6 * (1 - k));
     else if (e.k === 'anel') halo(x, y, e.r * TAM * (0.35 + 0.65 * k), '200, 220, 255', 0.18 * (1 - k));
+    else if (e.k === 'nivel') halo(x, y - 20, 40, '255, 220, 120', 0.6 * (1 - k));
+    else if (e.k === 'estalo') halo(x, y, 10, '180, 160, 255', 0.5 * (1 - k));
     else if (e.k === 'morte') halo(x, y - (e.voa ? 16 : 8), e.chefe ? 30 : 12, '255, 240, 220', 0.35 * (1 - k));
   }
   ctx.restore();
@@ -828,6 +894,22 @@ function desenharVencida() {
     escrever(`ONDA ${v.n} VENCIDA`, cx, y - 2, UI.ouro, { alinhar: 'c', escala: 2 });
     escrever(`+${v.b} de ouro`, cx, y + 20, UI.texto, { alinhar: 'c' });
     for (const lado of [-1, 1]) estrelinha(cx + lado * (larguraTexto(`ONDA ${v.n} VENCIDA`) + 10), y + 6, Math.floor(state.t * 6) % 2 ? hexa('ouro', 4) : '#ffffff');
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** A faixa de nível (4 e 5): o mestre de obras ficou mais forte. */
+function desenharSubiu() {
+  const v = state.subiu;
+  if (!v) return;
+  const k = v.t, entra = Math.min(1, k / 0.25), sai = k > 2.2 ? Math.max(0, 1 - (k - 2.2) / 0.4) : 1;
+  const cx = CAMPO_X + COLS * TAM / 2, y = 206, w = COLS * TAM, x = CAMPO_X + Math.round((1 - entra) * w);
+  ctx.globalAlpha = sai;
+  ctx.fillStyle = 'rgba(20, 15, 28, 0.85)'; ctx.fillRect(x, y - 10, w, 44);
+  ctx.fillStyle = hexa('ouro', 3); ctx.fillRect(x, y - 10, w, 1); ctx.fillRect(x, y + 33, w, 1);
+  if (entra >= 1) {
+    escrever(`NÍVEL ${v.n}!`, cx, y - 2, UI.ouro, { alinhar: 'c', escala: 2 });
+    escrever(v.txt, cx, y + 20, UI.texto, { alinhar: 'c' });
   }
   ctx.globalAlpha = 1;
 }
@@ -920,10 +1002,26 @@ function desenharHUD(cur) {
     else if (b.acao === 'ficha') desenharCarta(b, b === hover);
     else if (b.acao === 'pincel') desenharLoja(b, b === hover);
   }
+  desenharEmblema(hover && hover.acao === 'heroi');
   desenharInfo(cur, bs, hover);
   desenharMoedas();
   const css = hover || (state.mouseT >= 0 && cur) ? 'pointer' : 'default';
   if (css !== _cursorCss) { canvas.style.cursor = css; _cursorCss = css; }
+}
+/** O emblema do mestre de obras no muro: o rosto, o nível e a barra de experiência. */
+function desenharEmblema(hov) {
+  const h = state.heroi, b = EMBLEMA, sel = heroiSelecionado();
+  const acende = state.efeitos.some(e => e.k === 'nivel') && Math.floor(state.t * 8) % 2 === 0;
+  caixa(b.x, b.y, b.w, b.h, sel ? UI.fundo2 : 'rgba(20, 15, 28, 0.88)', sel || hov || acende ? UI.ouro : UI.borda);
+  ctx.save(); ctx.beginPath(); ctx.rect(b.x + 1, b.y + 1, 24, b.h - 2); ctx.clip();
+  ctx.drawImage(arteHeroi(aparencia(h)).anda[0].n, b.x - 3, b.y - 1);
+  ctx.restore();
+  ctx.fillStyle = UI.borda; ctx.fillRect(b.x + 25, b.y + 1, 1, b.h - 2);
+  escrever(`Nível ${h.nivel}`, b.x + 30, b.y + 4, UI.ouro);
+  const nome = h.guerra ? fichaGuerra(h).nome : h.construcao ? fichaConstrucao(h).nome : fichaRaca(h).nome;
+  escrever(nome, b.x + b.w - 4, b.y + 4, UI.texto, { alinhar: 'd' });
+  const prox = proximoNivel(h), base = TABELAS.HEROI.niveis[h.nivel - 1];
+  barra(b.x + 30, b.y + 17, b.w - 35, prox === null ? 1 : (h.xp - base) / (prox - base), hexa('ouro', 3));
 }
 /** O tamanho do caminho, no canto do campo: é o placar do labirinto. */
 function desenharCaminho(cur) {
@@ -1013,7 +1111,8 @@ function desenharInfo(cur, bs, hover) {
   const r = INFO, x = r.x + 6, w = r.w - 12;
   painel(r);
   const t = torreSelecionada(), o = ordemSelecionada();
-  if (t) fichaTorre(t, bs, hover, x, w);
+  if (heroiSelecionado()) fichaHeroi(x, w);
+  else if (t) fichaTorre(t, bs, hover, x, w);
   else if (o) fichaOrdem(o, bs, hover, x, w);
   else if (state.mira && cur) fichaMira(cur, bs, hover, x, w);
   else if (hover && hover.acao === 'pincel') fichaPincel(hover.tipo, x, w);
@@ -1023,7 +1122,7 @@ function desenharInfo(cur, bs, hover) {
     if (dica) fichaDica(dica, x, w);
     else fichaPincel(state.pincel, x, w);
   }
-  for (const b of bs) if (['evoluir', 'vender', 'erguer', 'desistir'].includes(b.acao)) desenharAcao(b, b === hover, t, cur);
+  for (const b of bs) if (['evoluir', 'vender', 'erguer', 'desistir', 'posto'].includes(b.acao)) desenharAcao(b, b === hover, t, cur);
 }
 function titulo(txt, x, cor, direita, corDireita) {
   escrever(txt, x, INFO.y + 7, cor, { escala: 2 });
@@ -1048,6 +1147,49 @@ function fichaTorre(t, bs, hover, x, w) {
   }
   if (state.armado) linhas.unshift(['Toque de novo no botão para confirmar.', UI.ouro]);
   blocos(linhas, x, INFO.y + 33, w, yb);
+}
+/** O que a raça dá, em uma frase com o número de config.js. */
+function linhaRaca(id) {
+  const R = TABELAS.HEROI.racas[id], pct = v => Math.round(Math.abs(v - 1) * 100) + '%';
+  if (R.xp) return `Ganha +${pct(R.xp)} de experiência e sobe de nível antes.`;
+  if (R.vida) return `As torres que ele ergue têm +${pct(R.vida)} de vida.`;
+  if (R.passo) return `Anda ${pct(R.passo)} mais rápido pelo campo.`;
+  if (R.custo) return `Torres e evoluções ${pct(R.custo)} mais baratas.`;
+  if (R.martelo) return `Martela ${pct(R.martelo)} mais rápido.`;
+  return '';
+}
+/** O que cada especialidade faz, com os números de config.js. */
+function linhasEspecialidade(tipo, id) {
+  const E = TABELAS.HEROI[tipo][id], pct = v => Math.round(Math.abs(v - 1) * 100) + '%';
+  const dano = v => fmt(v * tune.dano_heroi * tune.dano_torres);
+  switch (id) {
+    case 'pedreiro': return [`Torres com +${pct(E.vida)} de vida. Conserta ${fmt(E.reparo)} de vida por s nas torres a até ${fmt(E.alcance)} casa dele.`,
+      `Nível 5: +${pct(E.vida5)} de vida e ${fmt(E.reparo5)} por s.`];
+    case 'engenheiro': return [`Obras ${pct(E.martelo)} mais rápidas: o andaime vira torre num instante.`, `Nível 5: ${pct(E.martelo5)} mais rápidas.`];
+    case 'arquiteto': return [`Torres e evoluções ${pct(E.custo)} mais baratas; a ruína sai pela metade disso.`, `Nível 5: ${pct(E.custo5)} mais baratas.`];
+    case 'guerreiro': return [`Dano ${dano(E.dano)} a cada ${fmt(E.recarga)} s, de perto, só no chão.`, `Nível 5: ${E.golpes5} golpes de cada vez.`];
+    case 'patrulheiro': return [`Dano ${dano(E.dano)} a cada ${fmt(E.recarga)} s, alcance ${fmt(E.alcance)}; acerta voadores.`, `Nível 5: ${E.flechas5} flechas, em alvos diferentes.`];
+    case 'mago': return [`${E.dardos} dardos de ${dano(E.dano)} a cada ${fmt(E.recarga)} s, alcance ${fmt(E.alcance)}.`,
+      'Não erram, ignoram armadura, acertam voadores.', `Nível 5: ${E.dardos5} dardos.`];
+    case 'clerigo': return [`Torres a até ${fmt(E.aura)} casas dele: +${Math.round(E.pressa * 100)}% de ritmo e ${fmt(E.cura)} de vida por s.`,
+      `Não ataca. Nível 5: +${Math.round(E.pressa5 * 100)}% e ${fmt(E.cura5)} por s.`];
+  }
+  return [];
+}
+function fichaHeroi(x, w) {
+  const h = state.heroi, m = state.mestre, prox = proximoNivel(h), base = TABELAS.HEROI.niveis[h.nivel - 1];
+  titulo('Mestre de obras', x, UI.ouro);
+  barra(x, INFO.y + 27, w, prox === null ? 1 : (h.xp - base) / (prox - base), hexa('ouro', 3));
+  const C = fichaConstrucao(h), G = fichaGuerra(h), linhas = [];
+  linhas.push([`${nomeHeroi(h)}, nível ${h.nivel}` + (prox === null ? ' (o máximo)' : ` · experiência ${Math.floor(h.xp)} de ${prox}`), UI.texto]);
+  linhas.push([`${fichaRaca(h).nome}: ${linhaRaca(h.raca)}`, UI.fraco]);
+  linhas.push(C ? [`${C.nome}: ${C.curto}`, UI.texto] : ['No nível 2: a especialidade de construção.', UI.fraco]);
+  linhas.push(G ? [`${G.nome}: ${G.curto}`, UI.texto] : ['No nível 3: a especialidade de guerra.', UI.fraco]);
+  if (h.nivel === 3) linhas.push([`No nível 4: martelo, passo e ataque +${Math.round((tune.melhoria_nivel4 - 1) * 100)}%.`, UI.fraco]);
+  else if (h.nivel === 4) linhas.push(['No nível 5: as especialidades ficam mais fortes.', UI.fraco]);
+  linhas.push(state.marcarPosto ? ['Toque numa casa: ele espera ali entre as obras.', UI.ouro]
+    : [m.posto ? 'Ele volta para a bandeira do posto depois das obras.' : 'Posto: onde ele espera entre as obras.', UI.fraco]);
+  blocos(linhas, x, INFO.y + 33, w, INFO.y + INFO.h - 2);
 }
 function fichaOrdem(o, bs, hover, x, w) {
   const T = TABELAS.TORRES[o.torre];
@@ -1102,7 +1244,7 @@ function fichaDica(dica, x, w) {
   texto2(dica, x, INFO.y + 24, w, UI.texto, INFO.y + INFO.h - 2);
 }
 function desenharAcao(b, hov, t, cur) {
-  const armado = state.armado === b.acao + (b.ramo === undefined ? '' : b.ramo);
+  const armado = state.armado === b.acao + (b.ramo === undefined ? '' : b.ramo) || (b.acao === 'posto' && state.marcarPosto);
   caixa(b.x, b.y, b.w, b.h, armado ? hexa('ouro', 0) : hov ? UI.fundo2 : UI.fundo, armado || hov ? UI.ouro : UI.borda);
   const preco = (v, x, y) => {
     ic('moeda0', x, y + 3);
@@ -1138,6 +1280,9 @@ function desenharAcao(b, hov, t, cur) {
     if (cur && !cur.bloqueia) preco(cur.custo, b.x + b.w - 70, b.y + 12);
   } else if (b.acao === 'desistir') {
     escrever('Voltar', b.x + b.w / 2, b.y + 12, UI.texto, { alinhar: 'c', escala: 2 });
+  } else if (b.acao === 'posto') {
+    const txt = state.marcarPosto ? 'toque numa casa' : state.mestre.posto ? 'Mudar o posto' : 'Marcar posto';
+    escrever(txt, b.x + b.w / 2, b.y + 6, state.marcarPosto ? UI.ouro : UI.texto, { alinhar: 'c' });
   }
 }
 function desenharMoedas() {
@@ -1163,9 +1308,9 @@ function botaoTela(b, txt, destaque) {
   caixa(b.x, b.y, b.w, b.h, destaque ? hexa('ouro', 0) : UI.fundo, destaque || hov ? UI.ouro : UI.borda);
   escrever(txt, b.x + b.w / 2, b.y + 14, UI.texto, { alinhar: 'c', escala: 2 });
 }
-function desenharTitulo() {
+/** O campo de enfeite atrás do título e da escolha da raça. */
+function fundoDeTela(t) {
   clear('#0c0a10');
-  const t = clock.now();
   ctx.save(); ctx.beginPath(); ctx.rect(BX, BY, COLS * TAM, LINHAS * TAM); ctx.clip(); ctx.translate(OX, OY);
   ctx.drawImage(FUNDO, 0, 0);
   desenharPortal(t, 6);
@@ -1179,6 +1324,10 @@ function desenharTitulo() {
   desenharVagalumes(t);
   ctx.drawImage(LUZ.vinheta, CAMPO_X, CAMPO_Y);
   ctx.restore();
+}
+function desenharTitulo() {
+  const t = clock.now();
+  fundoDeTela(t);
   telaEscura(0.5);
   escrever('PEDRA E FLECHA', W / 2, 46, UI.ouro, { alinhar: 'c', escala: 3 });
   escrever('Erga o labirinto.', W / 2, 84, UI.texto, { alinhar: 'c', escala: 2 });
@@ -1196,6 +1345,160 @@ function desenharTitulo() {
   if (Math.floor(t * 2) % 2 === 0) escrever(ehToque() ? 'Toque para começar' : 'Clique ou Enter', W / 2, 470, UI.ouro, { alinhar: 'c', escala: 2 });
   const rec = lerRecorde();
   escrever(rec ? `Recorde: onda ${rec}` : '10 ondas, um chefe e depois o modo sem fim', W / 2, 500, UI.fraco, { alinhar: 'c' });
+}
+// ---- A escolha da raça, antes da partida --------------------------------------------------------------
+const IDS_RACAS = Object.keys(TABELAS.HEROI.racas);
+let racaSel = 'humano';
+function cartoesRaca() {
+  const bs = IDS_RACAS.map((id, i) => ({ id, x: 8, y: 82 + i * 68, w: 344, h: 62 }));
+  bs.push({ id: 'comecar', x: 40, y: 588, w: 280, h: 42 });
+  return bs;
+}
+function atualizarRaca(dt) {
+  telaT += dt;
+  const bs = cartoesRaca(), n = IDS_RACAS.length;
+  for (let k = 1; k <= n; k++) if (pressed('Digit' + k) || pressed('Numpad' + k)) { racaSel = IDS_RACAS[k - 1]; tocar('clique'); }
+  const passo = (pressed('ArrowDown') ? 1 : 0) - (pressed('ArrowUp') ? 1 : 0);
+  if (passo) { racaSel = IDS_RACAS[(IDS_RACAS.indexOf(racaSel) + passo + n) % n]; tocar('clique'); }
+  let comeca = telaT > 0.25 && (pressed('Enter') || pressed('Space'));
+  for (const c of cliques) {
+    const b = bs.find(b => dentroDe(b, c.x, c.y));
+    if (!b) continue;
+    if (b.id === 'comecar' || (b.id === racaSel && telaT > 0.4)) comeca = true;
+    else { racaSel = b.id; tocar('clique'); }
+  }
+  if (comeca) { racaEscolhida = racaSel; reset(); tocar('fanfarra'); irPara('play'); }
+}
+function desenharRaca() {
+  const t = clock.now(), q = Math.floor(t * 6) % 4;
+  fundoDeTela(t);
+  telaEscura(0.66);
+  escrever('ESCOLHA A RAÇA', W / 2, 14, UI.ouro, { alinhar: 'c', escala: 3 });
+  escrever('do seu mestre de obras. Ela vale a partida toda.', W / 2, 50, UI.texto, { alinhar: 'c' });
+  escrever(ehToque() ? 'Toque num cartão; toque de novo para começar.' : 'Clique num cartão, ou 1 a 5 e Enter.', W / 2, 64, UI.fraco, { alinhar: 'c' });
+  const bs = cartoesRaca();
+  bs.forEach((b, i) => {
+    if (b.id === 'comecar') return;
+    const R = TABELAS.HEROI.racas[b.id], sel = racaSel === b.id, hov = mouse.dentro && dentroDe(b, mouse.x, mouse.y);
+    caixa(b.x, b.y, b.w, b.h, sel ? hexa('ouro', 0) : UI.fundo, sel ? UI.ouro : hov ? UI.brilho : UI.borda);
+    const A = arteHeroi({ raca: b.id, nivel: 1 });
+    ctx.save(); ctx.beginPath(); ctx.rect(b.x + 1, b.y + 1, 70, b.h - 2); ctx.clip();
+    ctx.drawImage((sel ? A.anda[q] : A.anda[0]).n, b.x + 4, b.y - 4, 64, 64);
+    ctx.restore();
+    escrever(R.nome, b.x + 76, b.y + 7, UI.ouro, { escala: 2 });
+    escrever(R.lema, b.x + 76, b.y + 27, UI.texto);
+    blocos([[linhaRaca(b.id), sel ? UI.gelo : UI.fraco]], b.x + 76, b.y + 39, b.w - 84, b.y + b.h - 1);
+    if (!ehToque()) escrever(String(i + 1), b.x + b.w - 6, b.y + 6, UI.fraco, { alinhar: 'd' });
+  });
+  // como ele evolui: a raça marcada do nível 1 ao 5, com especialidades que se revezam
+  const ex = 8, ey = 428, ew = 344, eh = 150;
+  caixa(ex, ey, ew, eh, UI.fundo2, UI.borda);
+  escrever('Como ele evolui', ex + 8, ey + 6, UI.ouro);
+  const combos = [['pedreiro', 'guerreiro'], ['engenheiro', 'mago'], ['arquiteto', 'patrulheiro'], ['pedreiro', 'clerigo']];
+  const [cc, gg] = combos[Math.floor(t / 2.4) % combos.length];
+  const rotulos = ['aprendiz', TABELAS.HEROI.construcao[cc].nome, TABELAS.HEROI.guerra[gg].nome, 'armadura', 'mestre'];
+  for (let n = 1; n <= 5; n++) {
+    const A = arteHeroi({ raca: racaSel, nivel: n, construcao: n >= 2 ? cc : '', guerra: n >= 3 ? gg : '' });
+    const cx = ex + 38 + (n - 1) * 67;
+    ctx.drawImage(A.anda[q].n, cx - 16, ey + 18);
+    escrever(`Nível ${n}`, cx, ey + 54, n === 1 ? UI.texto : UI.ouro, { alinhar: 'c' });
+    escrever(rotulos[n - 1], cx, ey + 65, UI.fraco, { alinhar: 'c' });
+    if (n < 5) { // a setinha entre um nível e o outro
+      const ax = cx + 31, ay = ey + 36;
+      ctx.fillStyle = hexa('ouro', 2);
+      for (let k = 0; k < 3; k++) { ctx.fillRect(ax + k, ay - 2 + k, 1, 1); ctx.fillRect(ax + k, ay + 2 - k, 1, 1); }
+    }
+  }
+  blocos([
+    ['Obras e abates dão experiência.', UI.texto],
+    [`Nível 2: especialidade de construção. Nível 3: de guerra. Nível 4: armadura e +${Math.round((tune.melhoria_nivel4 - 1) * 100)}% no martelo, no passo e no ataque. Nível 5: as especialidades ficam mais fortes.`, UI.fraco],
+  ], ex + 8, ey + 82, ew - 16, ey + eh - 2);
+  botaoTela(bs[bs.length - 1], `Começar: ${TABELAS.HEROI.racas[racaSel].nome}`, true);
+}
+
+// ---- A escolha de especialidade: no nível 2 (construção) e no 3 (guerra) o jogo para até a escolha ------
+let escolhaSel = '', escolhaT = 0;
+function cartoesEscolha() {
+  const ids = Object.keys(TABELAS.HEROI[escolhaPendente(state.heroi)]);
+  const n = ids.length, h = n > 3 ? 92 : 104, y0 = 98;
+  const bs = ids.map((id, i) => ({ id, x: 8, y: y0 + i * (h + 6), w: 344, h }));
+  bs.push({ id: 'escolher', x: 40, y: y0 + n * (h + 6) + 6, w: 280, h: 42 });
+  return bs;
+}
+function atualizarEscolha(dt) {
+  escolhaT += dt;
+  const tipo = escolhaPendente(state.heroi), bs = cartoesEscolha(), ids = Object.keys(TABELAS.HEROI[tipo]);
+  if (!ids.includes(escolhaSel)) escolhaSel = '';
+  if (escolhaT < 0.35) return; // um toque que ia para o campo não escolhe nada
+  for (let k = 1; k <= ids.length; k++) if (pressed('Digit' + k) || pressed('Numpad' + k)) { escolhaSel = ids[k - 1]; tocar('clique'); }
+  const passo = (pressed('ArrowDown') ? 1 : 0) - (pressed('ArrowUp') ? 1 : 0);
+  if (passo) { escolhaSel = ids[((escolhaSel ? ids.indexOf(escolhaSel) : -1) + passo + ids.length) % ids.length]; tocar('clique'); }
+  let confirma = !!escolhaSel && (pressed('Enter') || pressed('Space'));
+  for (const c of cliques) {
+    const b = bs.find(b => dentroDe(b, c.x, c.y));
+    if (!b) continue;
+    if (b.id === 'escolher' || b.id === escolhaSel) confirma = !!escolhaSel;
+    else { escolhaSel = b.id; tocar('clique'); }
+  }
+  if (confirma) { escolherEspecialidade(tipo, escolhaSel); escolhaSel = ''; escolhaT = 0; }
+}
+function desenharEscolha() {
+  const h = state.heroi, tipo = escolhaPendente(h), bs = cartoesEscolha(), t = clock.now();
+  telaEscura(0.8);
+  ctx.fillStyle = 'rgba(12, 8, 18, 0.96)'; ctx.fillRect(0, 0, W, 90); // o topo do jogo não aparece por trás do título
+  escrever(`NÍVEL ${tipo === 'construcao' ? 2 : 3}!`, W / 2, 18, UI.ouro, { alinhar: 'c', escala: 3 });
+  escrever(tipo === 'construcao' ? 'Escolha a especialidade de construção' : 'Escolha a especialidade de guerra', W / 2, 56, UI.texto, { alinhar: 'c' });
+  escrever(tipo === 'construcao' ? 'Ela muda as obras e a roupa de trabalho dele.' : 'Ele luta quando não está martelando. A roupa e a arma mudam.',
+    W / 2, 70, UI.fraco, { alinhar: 'c' });
+  bs.forEach((b, i) => {
+    if (b.id === 'escolher') return;
+    const E = TABELAS.HEROI[tipo][b.id], sel = escolhaSel === b.id, hov = mouse.dentro && dentroDe(b, mouse.x, mouse.y);
+    caixa(b.x, b.y, b.w, b.h, sel ? hexa('ouro', 0) : UI.fundo, sel ? UI.ouro : hov ? UI.brilho : UI.borda);
+    const A = arteHeroi(Object.assign(aparencia(h), { [tipo]: b.id }));
+    const fig = tipo === 'construcao' ? A.martelo[Math.floor(t * 3.3) % 2]
+      : b.id !== 'clerigo' && Math.floor(t * 1.4 + i * 0.35) % 2 ? A.ataca[0] : A.anda[Math.floor(t * 6) % 4];
+    ctx.save(); ctx.beginPath(); ctx.rect(b.x + 1, b.y + 1, 70, b.h - 2); ctx.clip();
+    ctx.drawImage(fig.n, b.x + 4, b.y + Math.round((b.h - 64) / 2) - 2, 64, 64);
+    ctx.restore();
+    escrever(E.nome, b.x + 76, b.y + 8, UI.ouro, { escala: 2 });
+    if (!ehToque()) escrever(String(i + 1), b.x + b.w - 6, b.y + 6, UI.fraco, { alinhar: 'd' });
+    blocos([[E.curto, UI.texto]].concat(linhasEspecialidade(tipo, b.id).map(l => [l, UI.fraco])), b.x + 76, b.y + 28, b.w - 84, b.y + b.h - 2);
+  });
+  const bt = bs[bs.length - 1];
+  botaoTela(bt, escolhaSel ? `Escolher: ${TABELAS.HEROI[tipo][escolhaSel].nome}` : 'Toque num cartão', !!escolhaSel);
+}
+
+/** A prancha dos heróis (?scene=herois): cada raça do nível 1 ao 5 e as especialidades lado a lado. */
+function desenharHerois() {
+  ctx.fillStyle = hexa('grama', 1); ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(20, 30, 18, 0.35)';
+  for (let y = 0; y <= H; y += TAM) for (let x = 0; x <= W; x += TAM) { ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3); }
+  escrever('O mestre de obras: raças e níveis', W / 2, 3, UI.ouro, { alinhar: 'c' });
+  const q = Math.floor(state.t * 4) % 4;
+  const linhas = [['humano', 'arquiteto', 'patrulheiro'], ['anao', 'pedreiro', 'guerreiro'], ['elfo', 'engenheiro', 'mago'],
+    ['gnomo', 'arquiteto', 'clerigo'], ['meioorc', 'engenheiro', 'guerreiro']];
+  linhas.forEach(([raca, cc, gg], r) => {
+    const y = 16 + r * 82;
+    escrever(`${TABELAS.HEROI.racas[raca].nome}: ${TABELAS.HEROI.construcao[cc].nome} e ${TABELAS.HEROI.guerra[gg].nome}`, 6, y, UI.texto);
+    for (let n = 1; n <= 5; n++) {
+      const A = arteHeroi({ raca, nivel: n, construcao: n >= 2 ? cc : '', guerra: n >= 3 ? gg : '' });
+      ctx.drawImage(A.anda[q].n, 4 + (n - 1) * 71, y + 10, 64, 64);
+    }
+  });
+  const y2 = 430;
+  escrever('Guerra no nível 5, atacando', 6, y2, UI.texto);
+  ['guerreiro', 'patrulheiro', 'mago', 'clerigo'].forEach((g, i) => {
+    const A = arteHeroi({ raca: 'humano', nivel: 5, construcao: 'pedreiro', guerra: g });
+    ctx.drawImage((g === 'clerigo' ? A.anda[q] : A.ataca[0]).n, 4 + i * 88, y2 + 10, 64, 64);
+    escrever(TABELAS.HEROI.guerra[g].nome, 36 + i * 88, y2 + 76, UI.fraco, { alinhar: 'c' });
+  });
+  const y3 = 530;
+  escrever('Construção no nível 2, martelando', 6, y3, UI.texto);
+  ['pedreiro', 'engenheiro', 'arquiteto'].forEach((c, i) => {
+    const A = arteHeroi({ raca: 'anao', nivel: 2, construcao: c });
+    ctx.drawImage(A.martelo[Math.floor(state.t * 3.3) % 2].n, 4 + i * 88, y3 + 10, 64, 64);
+    escrever(TABELAS.HEROI.construcao[c].nome, 36 + i * 88, y3 + 76, UI.fraco, { alinhar: 'c' });
+  });
 }
 function desenharFimDeJogo(titulo3, corTitulo, linhas) {
   desenharJogo();
@@ -1267,25 +1570,35 @@ function reset() {
   // state.gained: what this run gained or learned, the high the ending shows.
   state = novoJogo();
   iniciarPartida();
+  escolhaSel = ''; escolhaT = 0;
 }
 const scenes = {
   figures: {
     update(dt) { state.t += dt; },
     draw() { desenharFiguras(); },
   },
+  herois: {
+    update(dt) { state.t += dt; },
+    draw() { desenharHerois(); },
+  },
   title: {
-    update() { if (pressed('Enter') || pressed('Space') || cliques.length) { reset(); irPara('play'); } },
+    update() { if (pressed('Enter') || pressed('Space') || cliques.length) { racaSel = racaEscolhida; irPara('raca'); } },
     draw() { desenharTitulo(); },
+  },
+  raca: {
+    update(dt) { atualizarRaca(dt); },
+    draw() { desenharRaca(); },
   },
   play: {
     update(dt) {
       if (state.pedirPausa) { state.pedirPausa = false; irPara('pause'); return; }
       if (pressed('KeyP') || (pressed('Escape') && !state.sel && !state.mira)) { irPara('pause'); return; }
+      if (escolhaPendente(state.heroi)) { atualizarEscolha(dt); return; } // o jogo espera a especialidade
       atualizarJogo(dt);
       if (state.fim === 'derrota') irPara('over');
       else if (state.fim === 'vitoria') irPara('results');
     },
-    draw() { desenharJogo(); },
+    draw() { desenharJogo(); if (escolhaPendente(state.heroi)) desenharEscolha(); },
   },
   pause: {
     update() {
@@ -1324,7 +1637,7 @@ const scenes = {
       telaT += dt;
       if (telaT < 0.6) return;
       const b = toqueEm(BOTOES_FIM);
-      if (pressed('KeyR') || b === 'nova') { reset(); irPara('play'); }
+      if (pressed('KeyR') || b === 'nova') { reset(); racaSel = racaEscolhida; irPara('raca'); }
       else if (pressed('Enter') || pressed('Space') || b === 'semfim') { state.fim = ''; state.semFim = true; irPara('play'); }
     },
     draw() {

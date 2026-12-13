@@ -66,6 +66,11 @@ const SONS = {
     somTom(392, 392, 0.5, 'triangle', 0.04, 0.24);
   },
   fanfarra() { [523, 659, 784, 1047].forEach((f, i) => somTom(f, f, 0.18, 'square', 0.05, i * 0.11)); },
+  nivel() { // subir de nível: arpejo que sobe e um brilho no fim
+    [392, 523, 659, 784, 1047, 1319].forEach((f, i) => somTom(f, f, 0.2, 'triangle', 0.06, i * 0.07));
+    somTom(1568, 2093, 0.45, 'sine', 0.04, 0.42);
+  },
+  magia() { somTom(900, 1700, 0.12, 'sine', 0.05); somTom(1350, 2400, 0.1, 'triangle', 0.025, 0.03); },
   vitoria() {
     [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => somTom(f, f, 0.22, 'square', 0.05, i * 0.13));
     somTom(262, 262, 1.1, 'triangle', 0.06, 0.1);

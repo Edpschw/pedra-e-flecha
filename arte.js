@@ -550,24 +550,197 @@ function figOgro(q, ataca) {
   bola(s, 37, 27 + bob, 4, 6, 'ogro', 1);
   return s.contorno();
 }
-function figMestre(q, pose) {
-  const s = new Spr(32, 32);
+// ---- O mestre de obras: a raça, o nível e as duas especialidades mudam a figura -----------------
+// Nível 1: roupa de obra e capacete laranja. Nível 2: o equipamento da especialidade de construção.
+// Nível 3: a roupa, o chapéu e a arma da especialidade de guerra. Nível 4: armadura e capa.
+// Nível 5: detalhes dourados e o enfeite de cada classe (a luz em volta fica na tela).
+const RACA_ARTE = {
+  humano: { dy: 0, larg: 6, pele: 'pele', tom: 2 },
+  anao: { dy: 2, larg: 7, pele: 'pele', tom: 3 },
+  elfo: { dy: -1, larg: 5, pele: 'pele', tom: 3 },
+  gnomo: { dy: 3, larg: 5, pele: 'pele', tom: 3 },
+  meioorc: { dy: -1, larg: 7, pele: 'oliva', tom: 3 },
+};
+const ROUPA_GUERRA = { guerreiro: ['verm', 1], patrulheiro: ['musgo', 3], mago: ['gelo', 0], clerigo: ['osso', 2] };
+const ROUPA_OBRA = { pedreiro: ['terra', 2], engenheiro: ['pedra', 2], arquiteto: ['roxo', 2] };
+const CAPA_GUERRA = { guerreiro: ['verm1', 'verm0'], patrulheiro: ['musgo2', 'musgo1'], mago: ['roxo1', 'roxo0'], clerigo: ['osso1', 'osso0'] };
+/** pose: 'anda' (q de 0 a 3), 'm0' e 'm1' (o martelo no alto e embaixo) ou 'ataca'. */
+function figHeroi(q, pose, L) {
+  const s = new Spr(32, 32), R = RACA_ARTE[L.raca] || RACA_ARTE.humano;
   const anda = pose === 'anda', bob = anda && q % 2 ? -1 : 0, pe = anda ? [-1, 0, 1, 0][q] : 0;
-  s.ret(13 + pe, 23, 3, 5, 'terra1'); s.ret(17 - pe, 23, 3, 5, 'terra1');
+  const y = R.dy + bob, ym = Math.min(R.dy, 1) + bob; // ym: o que pende da mão não afunda no chão
+  const g = L.guerra || '', c = L.construcao || '', n = L.nivel || 1;
+  const armadura = !!g && n >= 4, glorioso = n >= 5;
+  const pele = R.pele + R.tom, peleE = R.pele + Math.max(0, R.tom - 1);
+  const [roupa, rt] = g ? ROUPA_GUERRA[g] : c ? ROUPA_OBRA[c] : ['gelo', 1];
+  const ataca = pose === 'ataca';
+  // 1. atrás do corpo: a capa e o que vai nas costas
+  if (armadura) {
+    const [capa, dobra] = CAPA_GUERRA[g];
+    s.poli([[12, 14 + y], [15, 14 + y], [13, 27], [7, 27]], capa);
+    s.lin(8, 26, 12, 15 + y, dobra);
+    if (glorioso) s.ret(7, 27, 7, 1, 'ouro2');
+  }
+  if (g === 'guerreiro') {
+    bola(s, 10.5, 18 + y, 3.5, 4.5, 'verm', 2);
+    anel(s, 10.5, 18 + y, 3.5, 4.5, glorioso ? 'ouro2' : 'pedra3');
+    s.px(10, 18 + y, glorioso ? 'ouro4' : 'ouro2');
+  } else if (g === 'patrulheiro') {
+    s.ret(11, 12 + y, 2, 7, 'terra1'); s.px(11, 11 + y, 'verm3'); s.px(12, 10 + y, 'verm3');
+    if (!ataca) {
+      s.lin(10, 9 + y, 8, 14 + y, 'terra2'); s.lin(8, 14 + y, 8, 20 + y, 'terra2'); s.lin(8, 20 + y, 10, 25 + y, 'terra2');
+      s.lin(10, 9 + y, 10, 25 + y, 'osso1');
+    }
+  } else if (g === 'mago' && !ataca) {
+    s.lin(9, 6 + y, 9, 28, 'terra2'); s.lin(10, 7 + y, 10, 28, 'terra1');
+    bola(s, 9.5, 4.5 + y, 2.2, 2.2, glorioso ? 'ouro' : 'gelo', 3);
+  }
+  if (c === 'arquiteto') { // o rolo da planta nas costas
+    s.lin(10, 12 + y, 13, 23 + y, 'gelo3'); s.lin(11, 12 + y, 14, 23 + y, 'gelo2');
+    s.px(10, 12 + y, 'osso3'); s.px(11, 12 + y, 'osso3');
+  }
+  // 2. as pernas (a túnica longa do mago as cobre)
+  const topo = 23 + R.dy, perna = 28 - topo, bota = g === 'guerreiro' && armadura ? 'pedra2' : 'terra1';
+  s.ret(13 + pe, topo, 3, perna, bota); s.ret(17 - pe, topo, 3, perna, bota);
   s.ret(12 + pe, 28, 4, 1, 'terra0'); s.ret(17 - pe, 28, 4, 1, 'terra0');
-  bola(s, 16, 19 + bob, 6, 5, 'gelo', 1);
-  s.ret(13, 18 + bob, 7, 7, 'terra3'); s.ret(13, 18 + bob, 7, 1, 'terra4'); s.ret(18, 19 + bob, 2, 6, 'terra2');
-  s.ret(10, 21 + bob, 12, 1, 'terra0'); s.px(11, 22 + bob, 'pedra3'); s.px(20, 22 + bob, 'ouro2');
-  bola(s, 16, 11 + bob, 4, 4, 'pele', 2);
-  bola(s, 17, 14 + bob, 3.5, 2, 'terra', 2);
-  s.px(18, 11 + bob, 'contorno0');
-  s.poli([[11, 10 + bob], [15, 3 + bob], [22, 9 + bob]], 'laranja2');
-  s.ret(11, 9 + bob, 11, 2, 'laranja1'); s.px(15, 4 + bob, 'laranja3'); s.px(14, 6 + bob, 'laranja3');
-  if (pose === 'm0') { s.lin(21, 17, 25, 8, 'terra2'); s.ret(23, 5, 6, 3, 'pedra3'); s.ret(23, 7, 6, 1, 'pedra1'); }
-  else if (pose === 'm1') { s.lin(21, 18, 27, 20, 'terra2'); s.ret(27, 17, 3, 6, 'pedra2'); s.ret(27, 17, 1, 6, 'pedra3'); }
-  else { s.lin(21, 18 + bob, 23, 25 + bob, 'terra2'); s.ret(21, 24 + bob, 5, 3, 'pedra2'); s.ret(21, 24 + bob, 5, 1, 'pedra3'); }
-  s.ret(20, 17 + bob, 2, 2, 'pele2');
+  // 3. o corpo
+  bola(s, 16, 19 + y, R.larg, 5, roupa, rt);
+  if (g === 'mago' && armadura) {
+    s.poli([[10, 17 + y], [22, 17 + y], [23, 28], [9, 28]], roupa + rt);
+    s.poli([[17, 17 + y], [22, 17 + y], [23, 28], [19, 28]], 'gelo1');
+    s.ret(9, 27, 15, 1, glorioso ? 'ouro3' : 'ouro1');
+    if (glorioso) { s.px(13, 23, 'ouro3'); s.px(18, 25, 'ouro3'); s.px(15, 20 + y, 'ouro4'); }
+  }
+  if (!g) { // a roupa de obra: o avental do aprendiz, ou a do ofício escolhido no nível 2
+    if (!c) {
+      s.ret(13, 18 + y, 7, 7, 'terra3'); s.ret(13, 18 + y, 7, 1, 'terra4'); s.ret(18, 19 + y, 2, 6, 'terra2');
+    } else if (c === 'pedreiro') { // avental de couro grosso, com costura
+      s.ret(12, 17 + y, 9, 8, 'terra1'); s.ret(12, 17 + y, 9, 1, 'terra3');
+      s.px(13, 19 + y, 'terra3'); s.px(19, 19 + y, 'terra3'); s.px(13, 22 + y, 'terra3'); s.px(19, 22 + y, 'terra3');
+    } else if (c === 'engenheiro') { // macacão com suspensórios e a engrenagem no peito
+      s.ret(14, 15 + y, 1, 7, 'cobre1'); s.ret(18, 15 + y, 1, 7, 'cobre1');
+      bola(s, 16, 19 + y, 1.8, 1.8, 'cobre', 2, false); s.px(16, 19 + y, 'pedra1');
+      s.px(14, 17 + y, 'cobre3'); s.px(18, 17 + y, 'cobre3');
+    } else if (c === 'arquiteto') { // camisa clara e os botões do colete
+      s.ret(15, 15 + y, 3, 9, 'osso3'); s.px(16, 18 + y, 'roxo0'); s.px(16, 21 + y, 'roxo0');
+      s.px(19, 16 + y, 'ouro3'); s.px(19, 17 + y, 'ouro2'); // a caneta no bolso
+    }
+    if (c) s.ret(11, 23 + y, 10, 1, 'ouro2'); // a barra bordada de quem já tem ofício
+    if (c === 'pedreiro' && anda) { // o bloco de pedra no ombro
+      s.ret(8, 10 + y, 7, 5, 'pedra3'); s.ret(8, 10 + y, 7, 1, 'pedra4'); s.ret(8, 14 + y, 7, 1, 'pedra2'); s.px(11, 12 + y, 'pedra2');
+      s.ret(11, 15 + y, 2, 2, pele);
+    }
+  } else if (g === 'guerreiro') {
+    if (armadura) {
+      bola(s, 16, 18 + y, R.larg - 1.5, 3.5, 'pedra', 3);
+      bola(s, 12.5, 15 + y, 2.5, 2, 'pedra', 3);
+      if (glorioso) { s.ret(16, 16 + y, 1, 4, 'ouro3'); s.px(12, 14 + y, 'ouro3'); }
+    } else s.lin(12, 15 + y, 20, 22 + y, 'terra1');
+  } else if (g === 'patrulheiro') {
+    if (armadura) bola(s, 16, 18.5 + y, R.larg - 1.5, 3, 'terra', 2);
+    s.lin(12, 15 + y, 20, 22 + y, 'terra1');
+    if (glorioso) s.px(13, 15 + y, 'ouro4');
+  } else if (g === 'clerigo') {
+    if (armadura) {
+      for (let yy = 15; yy <= 23; yy++) for (let xx = 11; xx <= 21; xx++) if ((xx + yy) % 2 === 0 && s.pega(xx, yy + y) === idxCor(roupa + rt)) s.px(xx, yy + y, 'pedra3');
+      s.ret(14, 16 + y, 5, 9, 'osso3');
+    }
+    const sol = glorioso ? 'ouro4' : 'ouro3';
+    s.px(16, 18 + y, sol); s.px(15, 18 + y, 'ouro2'); s.px(17, 18 + y, 'ouro2'); s.px(16, 17 + y, 'ouro2'); s.px(16, 19 + y, 'ouro2');
+    if (glorioso) { s.px(14, 18 + y, 'ouro2'); s.px(18, 18 + y, 'ouro2'); s.px(16, 16 + y, 'ouro2'); s.px(16, 20 + y, 'ouro2'); }
+  }
+  const cinto = g === 'mago' ? 'ouro1' : 'terra0';
+  s.ret(16 - R.larg, 21 + y, R.larg * 2, 1, cinto);
+  s.px(17 - R.larg, 22 + y, 'pedra3'); s.px(14 + R.larg, 22 + y, glorioso ? 'ouro3' : 'ouro2');
+  if (g === 'guerreiro' && !ataca) s.lin(12, 21 + ym, 9, 27, 'terra1'); // a bainha na cintura
+  if (g === 'clerigo') { s.lin(11, 21 + ym, 10, 25 + ym, 'terra2'); bola(s, 10, 26 + ym, 1.6, 1.6, 'pedra', 3); } // a maça
+  // 4. a cabeça
+  if (L.raca === 'elfo') { s.ret(12, 9 + y, 3, 9, 'ouro3'); s.ret(12, 9 + y, 1, 9, 'ouro2'); }
+  bola(s, 16, 11 + y, 4, 4, R.pele, R.tom);
+  if (L.raca === 'elfo') s.poli([[13, 11 + y], [10, 7 + y], [13, 9 + y]], pele);
+  if (L.raca === 'humano') bola(s, 17, 14 + y, 3.5, 2, 'terra', 2);
+  else if (L.raca === 'anao') { bola(s, 17, 15 + y, 4.5, 3.5, 'laranja', 2); s.ret(17, 13 + y, 4, 1, 'laranja3'); s.px(17, 19 + y, 'laranja1'); s.px(18, 20 + y, 'laranja1'); }
+  else if (L.raca === 'gnomo') { bola(s, 17, 14.5 + y, 3, 2, 'osso', 2); s.ret(19, 11 + y, 2, 2, peleE); }
+  else if (L.raca === 'meioorc') { s.ret(15, 14 + y, 6, 1, peleE); s.px(18, 14 + y, 'osso3'); s.px(20, 14 + y, 'osso3'); }
+  s.px(18, 11 + y, 'contorno0');
+  // 5. o que vai na cabeça
+  if (!g && c === 'pedreiro') { // o capacete amarelo de obra
+    cupula(s, 16, 10 + y, 5.5, 5.5, 'ouro', 2);
+    s.ret(10, 9 + y, 13, 2, 'ouro1'); s.ret(15, 4 + y, 2, 5, 'ouro3');
+  } else if (!g && c === 'engenheiro') { // o capacete de cobre
+    cupula(s, 16, 10.5 + y, 5, 5.5, 'cobre', 2);
+    s.ret(11, 9 + y, 11, 1, 'cobre1');
+  } else if (!g && c === 'arquiteto') { // a boina, com um broche dourado
+    bola(s, 15.5, 7.5 + y, 6, 2.8, 'roxo', 2);
+    s.px(15, 4 + y, 'roxo1'); s.px(19, 7 + y, 'ouro3');
+  } else if (!g) { // o chapéu laranja do aprendiz
+    s.poli([[11, 10 + y], [15, 3 + y], [22, 9 + y]], 'laranja2');
+    s.ret(11, 9 + y, 11, 2, 'laranja1'); s.px(15, 4 + y, 'laranja3'); s.px(14, 6 + y, 'laranja3');
+  } else if (g === 'guerreiro') {
+    cupula(s, 16, 10.5 + y, 5, 5.5, 'pedra', 3);
+    s.ret(11, 9 + y, 11, 1, 'pedra2'); s.ret(19, 9 + y, 1, 4, 'pedra2');
+    if (glorioso) { s.poli([[14, 5 + y], [17, 1 + y], [10, 1 + y]], 'verm3'); s.px(16, 5 + y, 'ouro3'); }
+    else if (armadura) s.px(16, 5 + y, 'pedra4');
+  } else if (g === 'patrulheiro') {
+    cupula(s, 16, 11 + y, 5, 6, 'musgo', 3);
+    s.ret(11, 10 + y, 3, 7, 'musgo2');
+    if (glorioso) { s.lin(12, 6 + y, 9, 2 + y, 'ouro3'); s.px(9, 2 + y, 'ouro4'); }
+  } else if (g === 'mago') {
+    s.poli([[11, 10 + y], [21, 10 + y], [16, 0 + y]], 'gelo1'); s.poli([[16, 10 + y], [21, 10 + y], [16, 0 + y]], 'gelo0');
+    s.ret(9, 9 + y, 14, 2, 'gelo0');
+    s.px(16, 5 + y, glorioso ? 'ouro4' : 'ouro2');
+    if (glorioso) { s.px(14, 7 + y, 'ouro3'); s.px(18, 3 + y, 'ouro3'); }
+  } else if (g === 'clerigo') {
+    cupula(s, 16, 11 + y, 5, 5.5, 'osso', 2);
+    s.ret(11, 9 + y, 11, 1, 'ouro2');
+    if (glorioso) { s.px(16, 8 + y, 'ouro4'); s.px(15, 8 + y, 'ouro3'); s.px(17, 8 + y, 'ouro3'); }
+  }
+  if (c === 'engenheiro') { // os óculos de proteção, em qualquer nível
+    s.ret(13, 7 + y, 9, 1, 'terra0');
+    s.ret(15, 6 + y, 2, 2, 'gelo3'); s.ret(18, 6 + y, 2, 2, 'gelo3'); s.px(15, 6 + y, 'gelo4'); s.px(18, 6 + y, 'gelo4');
+  }
+  // 6. a mão e o que ela segura
+  const mao = c === 'pedreiro' ? 'terra1' : pele, grande = c === 'pedreiro';
+  if (ataca && g === 'guerreiro') {
+    s.lin(21, 17 + y, 29, 9 + y, 'pedra4'); s.lin(22, 17 + y, 30, 9 + y, 'pedra3');
+    s.ret(19, 16 + y, 4, 1, glorioso ? 'ouro3' : 'ouro2');
+  } else if (ataca && g === 'patrulheiro') {
+    s.lin(23, 9 + y, 25, 13 + y, 'terra2'); s.lin(25, 13 + y, 25, 21 + y, 'terra2'); s.lin(25, 21 + y, 23, 25 + y, 'terra2');
+    s.lin(23, 9 + y, 20, 17 + y, 'osso2'); s.lin(20, 17 + y, 23, 25 + y, 'osso2');
+    s.lin(19, 17 + y, 28, 17 + y, 'terra3'); s.px(29, 17 + y, 'pedra4');
+  } else if (ataca && g === 'mago') {
+    s.lin(21, 26, 24, 5 + y, 'terra2');
+    bola(s, 24.5, 4 + y, 2.4, 2.4, glorioso ? 'ouro' : 'gelo', 3);
+    s.px(27, 2 + y, 'gelo4'); s.px(22, 1 + y, 'gelo4');
+  } else if (pose === 'm0') {
+    s.lin(21, 17 + y, 25, 8 + y, 'terra2');
+    if (grande) { s.ret(22, 4 + y, 8, 4, 'pedra3'); s.ret(22, 7 + y, 8, 1, 'pedra1'); }
+    else { s.ret(23, 5 + y, 6, 3, 'pedra3'); s.ret(23, 7 + y, 6, 1, 'pedra1'); }
+  } else if (pose === 'm1') {
+    s.lin(21, 18 + y, 27, 20 + y, 'terra2');
+    if (grande) { s.ret(27, 16 + y, 4, 8, 'pedra2'); s.ret(27, 16 + y, 1, 8, 'pedra3'); }
+    else { s.ret(27, 17 + y, 3, 6, 'pedra2'); s.ret(27, 17 + y, 1, 6, 'pedra3'); }
+  } else {
+    s.lin(21, 18 + ym, 23, 25 + ym, 'terra2');
+    if (grande) { s.ret(20, 23 + ym, 7, 4, 'pedra2'); s.ret(20, 23 + ym, 7, 1, 'pedra3'); }
+    else { s.ret(21, 24 + ym, 5, 3, 'pedra2'); s.ret(21, 24 + ym, 5, 1, 'pedra3'); }
+  }
+  s.ret(20, 17 + y, 2, 2, mao);
   return s.contorno();
+}
+/** As figuras de uma aparência (raça, nível, especialidades), feitas uma vez e guardadas. */
+const _figurasHeroi = {};
+function arteHeroi(L) {
+  const nivel = Math.max(1, Math.min(5, L.nivel || 1));
+  const chave = [L.raca || 'humano', nivel, L.construcao || '', L.guerra || ''].join('|');
+  if (_figurasHeroi[chave]) return _figurasHeroi[chave];
+  const A = { raca: L.raca || 'humano', nivel, construcao: L.construcao || '', guerra: L.guerra || '' };
+  const leve = spr => { const e = spr.espelho(); return { w: spr.w, h: spr.h, n: spr.canvas('n'), e: e.canvas('n') }; };
+  return (_figurasHeroi[chave] = {
+    anda: [0, 1, 2, 3].map(q => leve(figHeroi(q, 'anda', A))),
+    martelo: [leve(figHeroi(0, 'm0', A)), leve(figHeroi(0, 'm1', A))],
+    ataca: [leve(figHeroi(0, 'ataca', A))],
+  });
 }
 
 // ---- Cenário ----------------------------------------------------------------------------------
@@ -859,7 +1032,7 @@ function gerarArte() {
   }
   A.inimigos.morcego = { w: 32, h: 24, anda: [0, 1, 2, 3].map(q => conjunto(figMorcego(q))) };
   A.inimigos.morcego.ataca = A.inimigos.morcego.anda;
-  A.mestre = { anda: [0, 1, 2, 3].map(q => conjunto(figMestre(q, 'anda'))), martelo: [conjunto(figMestre(0, 'm0')), conjunto(figMestre(0, 'm1'))] };
+  A.mestre = arteHeroi({ raca: 'humano', nivel: 1 });
   A.arvores = [0, 1, 2].map(v => arvore(v).canvas('n'));
   A.pinheiro = pinheiro().canvas('n');
   A.arbusto = arbusto().canvas('n');

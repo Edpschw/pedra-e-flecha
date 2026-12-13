@@ -22,7 +22,7 @@ function ehPortao(c, l) { return c === PORTAO[0] && l === PORTAO[1]; }
 /** Casa onde um inimigo pode pisar, sem contar as torres: o campo, o portal e o portão. */
 function chao(c, l) { return dentroCampo(c, l) || ehPortal(c, l) || ehPortao(c, l); }
 function limitar(v, a, b) { return v < a ? a : v > b ? b : v; }
-function preco(v) { return Math.max(1, Math.round(v * tune.custo_torres)); }
+function preco(v) { return Math.max(1, Math.round(v * tune.custo_torres * multCusto())); }
 
 // Sorteio só da aparência (faíscas, poeira): separado de rng() para não mexer no jogo.
 let _semVis = 777;
@@ -53,12 +53,15 @@ function novoJogo() {
     onda: 0, fase: 'preparo', contagem: 0, semFim: false, fim: '', runas: 0,
     torres: [], ruinas: [], ordens: [], inimigos: [], tiros: [], fogos: [], efeitos: [], avisos: [],
     agenda: [], agendaT: 0, agendaI: 0, proxima: [], vistos: {},
-    mestre: { x: 3.5, y: 10.4, dir: 'd', lado: 1, andando: false, martelando: false, esperando: false, passo: 0, batida: 0, ent: [0, 0] },
+    mestre: { x: 3.5, y: 10.4, dir: 'd', lado: 1, andando: false, martelando: false, esperando: false, passo: 0, batida: 0, ent: [0, 0],
+      posto: null }, // posto: [x, y] para onde ele volta quando a fila de obras acaba
+    heroi: novoHeroi(racaEscolhida),
+    marcarPosto: false, // o próximo toque no campo marca o posto do mestre de obras
     sel: null, pincel: 'arqueiros', rapido: false, pedirPausa: false, fichaFixa: '',
     mira: null, armado: '', // no toque: a casa mirada antes de erguer e o botão que espera o segundo toque
     ob: [], dist: [], distOrc: [], distOgro: [], trilha: [], caminho: 0, versao: 0,
     recusa: null, tremor: 0, mouseT: -99,
-    dorT: 0, vencida: null, // só aparência: o clarão vermelho do portão e a faixa de onda vencida
+    dorT: 0, vencida: null, subiu: null, // só aparência: o clarão do portão e as faixas de onda vencida e de nível
     idSeq: 1, recorde: lerRecorde(),
     stats: { abates: 0, erguidas: 0, derrubadas: 0 },
     primeiraTorre: false,
@@ -67,6 +70,154 @@ function novoJogo() {
 function iniciarPartida() {
   recalcular();
   state.proxima = composicao(1);
+}
+
+// ---- O herói: o mestre de obras sobe de nível ------------------------------------------------------
+let racaEscolhida = 'humano'; // a raça da tela de escolha; recomeçar mantém a mesma
+/** Um herói novo, da raça escolhida, no nível 1. */
+function novoHeroi(raca) {
+  return { raca, nivel: 1, xp: 0, construcao: '', guerra: '', cd: 0, golpeT: 0, golpes: 0, alvoX: 0 };
+}
+function fichaRaca(h) { return TABELAS.HEROI.racas[h.raca]; }
+function fichaConstrucao(h) { return h.construcao ? TABELAS.HEROI.construcao[h.construcao] : null; }
+function fichaGuerra(h) { return h.guerra ? TABELAS.HEROI.guerra[h.guerra] : null; }
+/** O nome que a ficha mostra: a raça e as especialidades já escolhidas. */
+function nomeHeroi(h) {
+  const partes = [fichaRaca(h).nome];
+  if (h.construcao) partes.push(fichaConstrucao(h).nome);
+  if (h.guerra) partes.push(fichaGuerra(h).nome);
+  return partes.join(' ');
+}
+/** A aparência que arte.js desenha: muda com a raça, o nível e as duas especialidades. */
+function aparencia(h) { return { raca: h.raca, nivel: h.nivel, construcao: h.construcao, guerra: h.guerra }; }
+/** Uma especialidade escolhida, com o valor do nível 5 quando ele já chegou lá. */
+function valorEsp(f, k, h) { return f ? (h.nivel >= 5 && f[k + '5'] !== undefined ? f[k + '5'] : f[k]) : undefined; }
+function multCusto() {
+  const h = state && state.heroi;
+  if (!h) return 1;
+  return (fichaRaca(h).custo || 1) * (h.construcao === 'arquiteto' ? valorEsp(fichaConstrucao(h), 'custo', h) : 1);
+}
+function multVidaTorres() {
+  const h = state.heroi;
+  return (fichaRaca(h).vida || 1) * (h.construcao === 'pedreiro' ? valorEsp(fichaConstrucao(h), 'vida', h) : 1);
+}
+function multMartelo() {
+  const h = state.heroi;
+  return (fichaRaca(h).martelo || 1) * (h.construcao === 'engenheiro' ? valorEsp(fichaConstrucao(h), 'martelo', h) : 1)
+    * (h.nivel >= 4 ? tune.melhoria_nivel4 : 1);
+}
+function multPasso() { const h = state.heroi; return (fichaRaca(h).passo || 1) * (h.nivel >= 4 ? tune.melhoria_nivel4 : 1); }
+/** A experiência que falta, e o total do próximo nível (null no nível máximo). */
+function proximoNivel(h) { const L = TABELAS.HEROI.niveis; return h.nivel < L.length ? L[h.nivel] : null; }
+/** Qual escolha o herói ainda deve: a de construção no nível 2, a de guerra no 3. */
+function escolhaPendente(h) {
+  if (h.nivel >= 2 && !h.construcao) return 'construcao';
+  if (h.nivel >= 3 && !h.guerra) return 'guerra';
+  return '';
+}
+function ganharXp(v) {
+  const h = state.heroi;
+  if (!(v > 0)) return;
+  h.xp += v * (fichaRaca(h).xp || 1);
+  for (let alvo = proximoNivel(h); alvo !== null && h.xp >= alvo; alvo = proximoNivel(h)) subirNivel(h);
+}
+function subirNivel(h) {
+  h.nivel += 1;
+  const m = state.mestre;
+  efeito('nivel', m.x, m.y + 0.2, { dur: 1.6, n: h.nivel });
+  for (let k = 0; k < 8; k++) efeito('estrela', m.x + (rv() - 0.5) * 1.4, m.y - 0.2 + (rv() - 0.5) * 0.6, { dur: 0.8 + rv() * 0.6 });
+  tocar('nivel');
+  const txt = h.nivel === 2 ? 'Escolha a especialidade de construção' : h.nivel === 3 ? 'Escolha a especialidade de guerra'
+    : h.nivel === 4 ? 'Melhoria: martelo, passo e ataque +' + Math.round((tune.melhoria_nivel4 - 1) * 100) + '%'
+    : 'Especialidades mais fortes';
+  if (h.nivel >= 4) state.subiu = { n: h.nivel, txt, t: 0 }; // nos níveis 2 e 3 quem comemora é a tela da escolha
+  if (h.nivel >= 4) aplicarVidaTorres();
+  events.push({ tipo: 'nivel', n: h.nivel });
+}
+/** Guarda a escolha de especialidade (tipo 'construcao' ou 'guerra'). */
+function escolherEspecialidade(tipo, id) {
+  const h = state.heroi;
+  if (escolhaPendente(h) !== tipo || !TABELAS.HEROI[tipo][id]) return;
+  h[tipo] = id;
+  aplicarVidaTorres();
+  const m = state.mestre;
+  efeito('pilar', m.x, m.y + 0.3, { dur: 1.0, ouro: true });
+  aviso(TABELAS.HEROI[tipo][id].nome + '!', m.x, m.y - 0.6, COR_AVISO.ouro);
+  tocar('fanfarra');
+  events.push({ tipo: 'especialidade', qual: tipo, id });
+}
+/** A vida máxima das torres acompanha o bônus do herói; a fração que cada uma tem fica igual. */
+function aplicarVidaTorres() {
+  for (const t of state.torres) {
+    if (t.estado !== 'pronta') continue;
+    const f = t.vida / t.vidaMax;
+    t.vidaMax = vidaTorre(t); t.vida = f * t.vidaMax;
+  }
+}
+/** O ataque do herói conforme a especialidade de guerra e o nível. */
+function ataqueHeroi(h) {
+  const G = fichaGuerra(h);
+  if (!G || G.aura) return null;
+  const mult = tune.dano_heroi; // o nível 4 acelera o ataque (em atualizarHeroi), não o dano
+  return { dano: G.dano * mult, recarga: G.recarga, alcance: G.alcance, ar: G.ar,
+    golpes: h.nivel >= 5 ? (G.golpes5 || 1) : 1, flechas: h.nivel >= 5 ? (G.flechas5 || 1) : 1,
+    dardos: valorEsp(G, 'dardos', h) || 0 };
+}
+/** O herói luta quando não está martelando; o Pedreiro conserta as torres em volta dele. */
+function atualizarHeroi(dt) {
+  const h = state.heroi, m = state.mestre;
+  if (h.golpeT > 0) h.golpeT = Math.max(0, h.golpeT - dt);
+  const C = fichaConstrucao(h);
+  if (C && C.reparo) {
+    const rep = valorEsp(C, 'reparo', h);
+    for (const t of state.torres) {
+      if (t.estado !== 'pronta' || t.vida >= t.vidaMax || Math.hypot(t.cx + 0.5 - m.x, t.cy + 0.5 - m.y) > C.alcance) continue;
+      t.vida = Math.min(t.vidaMax, t.vida + rep * dt); t.curando = 0.3;
+    }
+  }
+  const a = ataqueHeroi(h);
+  if (!a) return;
+  if (h.cd > 0) h.cd -= dt * (h.nivel >= 4 ? tune.melhoria_nivel4 : 1);
+  if (h.cd > 0 || m.martelando) return;
+  const ox = m.x, oy = m.y - 0.2, e = alvo(ox, oy, a.alcance, a.ar);
+  if (!e) return;
+  if (h.guerra === 'guerreiro') {
+    const alvos = [e];
+    for (const o of state.inimigos) {
+      if (alvos.length >= a.golpes) break;
+      if (o !== e && !o.morto && !o.voa && Math.hypot(o.x - ox, o.y - oy) <= a.alcance) alvos.push(o);
+    }
+    while (alvos.length < a.golpes) alvos.push(e); // sem um segundo alvo, os dois golpes vão no mesmo
+    for (const o of alvos) { ferir(o, a.dano); efeito('corte', o.x, o.y - 0.3, { dur: 0.2 }); }
+    tocar('espada', 0.07);
+  } else if (h.guerra === 'patrulheiro') {
+    const alvos = [e];
+    for (const o of state.inimigos) {
+      if (alvos.length >= a.flechas) break;
+      if (o !== e && !o.morto && Math.hypot(o.x - ox, o.y - oy) <= a.alcance) alvos.push(o);
+    }
+    for (const o of alvos) state.tiros.push({ k: 'flecha', x: ox, y: oy - 0.4, alvo: o.id, ax: o.x, ay: o.y, dano: a.dano, perfura: false, ang: 0 });
+    tocar('arco', 0.05);
+  } else if (h.guerra === 'mago') {
+    for (let k = 0; k < a.dardos; k++) {
+      state.tiros.push({ k: 'dardo', x: ox, y: oy - 0.6, alvo: e.id, ax: e.x, ay: e.y, dano: a.dano, ang: 0,
+        curva: (k - (a.dardos - 1) / 2) * 0.9 });
+    }
+    tocar('magia', 0.05);
+  }
+  h.cd = a.recarga; h.golpeT = 0.22; h.golpes += 1;
+  if (!m.andando) { m.lado = e.x >= m.x ? 1 : -1; m.dir = m.lado > 0 ? 'd' : 'e'; }
+}
+/** O Clérigo abençoa as torres em volta dele: ritmo e cura (roda junto com os santuários). */
+function auraHeroi(dt) {
+  const h = state.heroi, G = fichaGuerra(h);
+  if (!G || !G.aura) return;
+  const m = state.mestre, pressa = valorEsp(G, 'pressa', h), cura = valorEsp(G, 'cura', h);
+  for (const t of state.torres) {
+    if (t.estado !== 'pronta' || Math.hypot(t.cx + 0.5 - m.x, t.cy + 0.5 - m.y) > G.aura) continue;
+    t.pressa = Math.max(t.pressa, pressa); t.abencoada = 0.2;
+    if (t.vida < t.vidaMax) { t.vida = Math.min(t.vidaMax, t.vida + cura * dt); t.curando = 0.3; }
+  }
 }
 
 // ---- O labirinto --------------------------------------------------------------------------------
@@ -195,11 +346,12 @@ function inimigoNaCasa(c, l) {
 }
 function torreSelecionada() { return state.sel && state.sel.k === 'torre' ? torrePorId(state.sel.id) : null; }
 function ordemSelecionada() { return state.sel && state.sel.k === 'ordem' ? state.ordens.find(o => o.id === state.sel.id) || null : null; }
+function heroiSelecionado() { return !!(state.sel && state.sel.k === 'heroi'); }
 
 // ---- Torres -------------------------------------------------------------------------------------
 function dadosTorre(t) { const T = TABELAS.TORRES[t.tipo]; return t.nivel >= 3 ? T.ramos[t.ramo] : T.niveis[t.nivel - 1]; }
 function nomeTorre(t) { const T = TABELAS.TORRES[t.tipo]; return t.nivel >= 3 ? T.ramos[t.ramo].nome : T.nome; }
-function vidaTorre(t) { return Math.round(dadosTorre(t).vida * tune.vida_torres); }
+function vidaTorre(t) { return Math.round(dadosTorre(t).vida * tune.vida_torres * multVidaTorres()); }
 function custoErguer(tipo) { return preco(TABELAS.TORRES[tipo].niveis[0].custo); }
 function custoReerguer(r) { return Math.max(1, Math.ceil(tune.reconstrucao * r.investido)); }
 function custoEvolucao(t, ramo) {
@@ -361,6 +513,7 @@ function concluirOrdem(o) {
     state.primeiraTorre = true;
   }
   t.mostrarAlcance = 1.6;
+  ganharXp(tune.xp_obra);
   efeito('pilar', t.cx + 0.5, t.cy + 0.85, { dur: 0.9, ouro: o.tipo === 'evoluir' });
   for (let k = 0; k < 4; k++) efeito('poeira', t.cx + 0.2 + rv() * 0.6, t.cy + 0.85 + rv() * 0.15, { dur: 0.45 + rv() * 0.2 });
   state.tremor = Math.max(state.tremor, 0.08);
@@ -379,9 +532,10 @@ function casaFrente() {
   return dentroCampo(c, l) ? [c, l] : null;
 }
 function atualizarMestre(dt) {
-  const m = state.mestre, vel = tune.construtor_velocidade, [dx, dy] = m.ent;
+  const m = state.mestre, vel = tune.construtor_velocidade * multPasso(), [dx, dy] = m.ent;
   m.andando = false; m.martelando = false; m.esperando = false;
-  if (dx || dy) { // as setas mandam; a fila espera
+  if (dx || dy) { // as setas mandam; a fila espera, e o posto sai: ele fica onde você o deixar
+    m.posto = null;
     const n = Math.hypot(dx, dy);
     m.x = limitar(m.x + dx / n * vel * dt, 0.25, COLS - 0.25);
     m.y = limitar(m.y + dy / n * vel * dt, 1.05, LINHAS - 1.3);
@@ -390,7 +544,7 @@ function atualizarMestre(dt) {
     return;
   }
   const o = state.ordens[0];
-  if (!o) return;
+  if (!o) { if (m.posto) andarAte(m, m.posto[0], m.posto[1], vel, dt); return; }
   const p = pontoDeTrabalho(o, m), ddx = p.x - m.x, ddy = p.y - m.y, dd = Math.hypot(ddx, ddy);
   if (dd > 0.04) {
     const passo = Math.min(dd, vel * dt);
@@ -407,7 +561,7 @@ function atualizarMestre(dt) {
     if (r !== 'ok') return;
   }
   m.martelando = true;
-  o.progresso += dt / tempoDaOrdem(o);
+  o.progresso += dt / tempoDaOrdem(o) * multMartelo();
   m.batida -= dt;
   if (m.batida <= 0) {
     m.batida = 0.3;
@@ -415,6 +569,26 @@ function atualizarMestre(dt) {
     efeito('faisca', o.cx + 0.5 - m.lado * 0.3, o.cy + 0.55, { dur: 0.25 });
   }
   if (o.progresso >= 1) concluirOrdem(o);
+}
+
+/** Um passo do mestre de obras em direção a um ponto (o posto). */
+function andarAte(m, x, y, vel, dt) {
+  const ddx = x - m.x, ddy = y - m.y, dd = Math.hypot(ddx, ddy);
+  if (dd <= 0.04) return;
+  const passo = Math.min(dd, vel * dt);
+  m.x += ddx / dd * passo; m.y += ddy / dd * passo;
+  if (Math.abs(ddx) > 0.01) m.lado = ddx > 0 ? 1 : -1;
+  m.dir = Math.abs(ddx) >= Math.abs(ddy) ? (m.lado > 0 ? 'd' : 'e') : (ddy > 0 ? 'b' : 'c');
+  m.andando = true; m.passo += dt;
+}
+/** Marca o posto do mestre de obras numa casa: ele vai para lá e volta para lá depois das obras. */
+function marcarPosto(c, l) {
+  const m = state.mestre;
+  m.posto = [c + 0.5, Math.min(l + 0.72, LINHAS - 1.3)];
+  state.marcarPosto = false;
+  aviso('Posto marcado', c + 0.5, l + 0.2, COR_AVISO.bom);
+  efeito('anel', c + 0.5, l + 0.72, { dur: 0.45, r: 0.6, cor: '#ffe68a' });
+  tocar('clique');
 }
 
 // ---- Inimigos -----------------------------------------------------------------------------------
@@ -482,6 +656,7 @@ function matar(e) {
   e.morto = true;
   const def = TABELAS.INIMIGOS[e.tipo], ouro = Math.max(1, Math.round(def.ouro * tune.ouro_abates));
   state.ouro += ouro; state.score += 1; state.stats.abates += 1;
+  ganharXp(def.ouro * tune.xp_por_ouro);
   efeito('morte', e.x, e.y, { dur: 0.4, voa: e.voa, chefe: !!def.chefe });
   efeito('moeda', e.x, e.y - 0.3, { dur: 0.6 });
   efeito('alma', e.x, e.y, { dur: 0.9, voa: e.voa });
@@ -754,6 +929,7 @@ function atualizarTorres(dt) {
       if (t.vida < t.vidaMax) { t.vida = Math.min(t.vidaMax, t.vida + s.cura * dt); t.curando = 0.3; }
     }
   }
+  auraHeroi(dt);
   for (const t of state.torres) {
     if (t.estado !== 'pronta' || t.tipo === 'santuario') continue;
     t.cd -= dt * (1 + t.pressa);
@@ -775,7 +951,14 @@ function atualizarTiros(dt) {
     }
     const e = inimigoPorId(p.alvo);
     if (e && !e.morto) { p.ax = e.x; p.ay = e.y - (e.voa ? 0.55 : 0.3); }
-    const dx = p.ax - p.x, dy = p.ay - p.y, dd = Math.hypot(dx, dy), passo = vel * dt;
+    let dx = p.ax - p.x, dy = p.ay - p.y;
+    const dd = Math.hypot(dx, dy), passo = vel * dt;
+    if (p.curva && dd > 0.6) { // o dardo abre em leque e depois fecha no alvo
+      const f = Math.min(1, (dd - 0.6) / 2) * p.curva;
+      const nx = -dy / dd, ny = dx / dd;
+      dx += nx * f * dd * 0.5; dy += ny * f * dd * 0.5;
+      const n2 = Math.hypot(dx, dy); dx = dx / n2 * dd; dy = dy / n2 * dd;
+    }
     if (dd > 0.0001) p.ang = Math.atan2(dy, dx);
     if (dd <= passo + 0.05) {
       p.fim = true;
@@ -786,6 +969,7 @@ function atualizarTiros(dt) {
 }
 function acertar(p, e) {
   if (p.k === 'flecha' || p.k === 'virote') { ferir(e, p.dano, { perfura: p.perfura }); return; }
+  if (p.k === 'dardo') { ferir(e, p.dano, { magico: true }); efeito('estalo', e.x, e.y - 0.35, { dur: 0.25 }); return; }
   ferir(e, p.dano);
   lentificar(e, p.lento, p.lentoT);
   if (p.quebra) { e.quebra = p.quebra; e.quebraT = p.quebraT; }
@@ -910,10 +1094,12 @@ function atualizarEfeitos(dt) {
   if (state.tremor > 0) state.tremor = Math.max(0, state.tremor - dt);
   if (state.dorT > 0) state.dorT = Math.max(0, state.dorT - dt);
   if (state.vencida) { state.vencida.t += dt; if (state.vencida.t > 2.4) state.vencida = null; }
+  if (state.subiu) { state.subiu.t += dt; if (state.subiu.t > 2.6) state.subiu = null; }
   if (state.recusa) { state.recusa.t -= dt; if (state.recusa.t <= 0) state.recusa = null; }
   for (const t of state.torres) {
     if (t.flash > 0) t.flash = Math.max(0, t.flash - dt);
     if (t.tiroT > 0) t.tiroT = Math.max(0, t.tiroT - dt);
+    if (t.abencoada > 0) t.abencoada = Math.max(0, t.abencoada - dt);
     if (t.mostrarAlcance > 0) t.mostrarAlcance = Math.max(0, t.mostrarAlcance - dt);
     if (t.atacadaT > 0) t.atacadaT = Math.max(0, t.atacadaT - dt);
     if (t.curando > 0) t.curando = Math.max(0, t.curando - dt);
@@ -956,7 +1142,9 @@ function acionar(b, toque) {
   else if (b.acao === 'vender') venderSelecao();
   else if (b.acao === 'ficha') { state.fichaFixa = state.fichaFixa === b.tipo ? '' : b.tipo; state.sel = null; state.mira = null; }
   else if (b.acao === 'erguer') { const m = state.mira; state.mira = null; agirNaCasa(m); }
-  else if (b.acao === 'desistir') { state.mira = null; state.sel = null; }
+  else if (b.acao === 'desistir') { state.mira = null; state.sel = null; state.marcarPosto = false; }
+  else if (b.acao === 'heroi') { state.sel = heroiSelecionado() ? null : { k: 'heroi' }; state.mira = null; state.fichaFixa = ''; state.marcarPosto = false; }
+  else if (b.acao === 'posto') state.marcarPosto = !state.marcarPosto;
   tocar('clique', 0.03);
 }
 function clicar(c) {
@@ -964,6 +1152,7 @@ function clicar(c) {
   const b = botaoEm(c.x, c.y);
   if (b) { acionar(b, c.toque); return; }
   const cel = casaNoPonto(c.x, c.y);
+  if (state.marcarPosto) { if (cel) marcarPosto(cel[0], cel[1]); else state.marcarPosto = false; return; }
   if (!cel) { state.mira = null; state.armado = ''; return; }
   state.mouseT = c.toque ? -99 : state.t;
   if (c.toque && pedeConfirmacao(cel)) {
@@ -985,7 +1174,8 @@ function tratarEntrada() {
   if (pressed('KeyZ')) pedirEvolucao(torreSelecionada(), 0);
   if (pressed('KeyX')) pedirEvolucao(torreSelecionada(), 1);
   if (pressed('KeyV') || pressed('Delete') || pressed('Backspace')) venderSelecao();
-  if (pressed('Escape')) { state.sel = null; state.mira = null; }
+  if (pressed('Escape')) { state.sel = null; state.mira = null; state.marcarPosto = false; }
+  if (pressed('KeyH')) { state.sel = heroiSelecionado() ? null : { k: 'heroi' }; state.mira = null; state.marcarPosto = false; }
   const dx = (down.has('ArrowRight') ? 1 : 0) - (down.has('ArrowLeft') ? 1 : 0);
   const dy = (down.has('ArrowDown') ? 1 : 0) - (down.has('ArrowUp') ? 1 : 0);
   state.mestre.ent = [dx, dy];
@@ -993,6 +1183,7 @@ function tratarEntrada() {
   for (const c of cliques) clicar(c);
   if (state.mira && !pedeConfirmacao(state.mira)) state.mira = null; // a casa mirada ganhou uma obra
   if (state.armado && !torreSelecionada()) state.armado = '';
+  if (state.marcarPosto && !heroiSelecionado()) state.marcarPosto = false;
 }
 
 // ---- O passo do jogo ----------------------------------------------------------------------------
@@ -1006,6 +1197,7 @@ function simular(dt) {
   state.t += dt;
   atualizarOnda(dt);
   atualizarMestre(dt);
+  atualizarHeroi(dt);
   atualizarTorres(dt);
   atualizarInimigos(dt);
   atualizarTiros(dt);
@@ -1034,11 +1226,18 @@ function dicaAtual() {
     if (novos.includes('xama')) return 'Xamãs curam quem está perto. Derrube-os primeiro.';
     if (novos.includes('lobo')) return 'Lobos são rápidos: caminho longo e Gelo os seguram.';
     if (s.ruinas.some(r => !r.reservada)) return verbo + ' na ruína para reerguê-la pela metade do preço.';
+    const h = s.heroi;
+    if (h.guerra && !s.mestre.posto && h.golpes < 12) return h.guerra === 'clerigo'
+      ? (toque ? 'O Clérigo abençoa as torres perto dele. Toque no emblema dele e marque um posto.'
+        : 'O Clérigo abençoa as torres perto dele. Leve-o com as setas para o meio delas.')
+      : (toque ? 'O mestre de obras agora luta. Toque no emblema dele e marque um posto na trilha.'
+        : 'O mestre de obras agora luta. Leve-o com as setas para perto da trilha.');
     if (!s.torres.some(t => t.nivel >= 2)) return toque ? 'Toque numa torre e depois em Evoluir.' : 'Clique numa torre e aperte U para evoluí-la.';
     if (!s.torres.some(t => t.nivel >= 3)) return toque ? 'Na torre de nível 2, escolha um dos dois ramos.' : 'Na torre de nível 2, Z e X escolhem um dos dois ramos.';
     return '';
   }
   if (s.ruinas.some(r => !r.reservada)) return 'Uma torre caiu e abriu uma brecha. ' + verbo + ' na ruína para reerguê-la!';
-  if (s.onda === 1 && s.agendaT < 7) return 'As torres atiram sozinhas. Cada abate paga ouro.';
+  if (s.onda === 1 && s.agendaT < 7) return 'As torres atiram sozinhas. Cada abate paga ouro e experiência.';
+  if (s.heroi.nivel === 1 && s.onda <= 2) return 'Obras e abates dão experiência. No nível 2 o mestre de obras escolhe um ofício.';
   return '';
 }

@@ -30,6 +30,12 @@ window.CONFIG = {
   vida_andaime: { value: 30, min: 5, max: 200, step: 5 },            // vida do andaime enquanto a torre não fica pronta
   fila_maxima: { value: 12, min: 1, max: 30, step: 1 },              // obras que cabem na fila
 
+  // ---- O mestre de obras sobe de nível (raças e especialidades: TABELAS.HEROI) ---------------
+  xp_por_ouro: { value: 1, min: 0, max: 5, step: 0.1 },              // experiência de um abate: o ouro do inimigo vezes isto
+  xp_obra: { value: 4, min: 0, max: 30, step: 1 },                   // experiência por obra terminada
+  dano_heroi: { value: 1, min: 0.3, max: 3, step: 0.05 },            // multiplica o dano do herói (por cima de dano_torres)
+  melhoria_nivel4: { value: 1.2, min: 1, max: 2, step: 0.05 },       // no nível 4: multiplica o ataque, o martelo e o passo
+
   // ---- Inimigos ---------------------------------------------------------------------------
   vida_inimigos: { value: 1, min: 0.3, max: 3, step: 0.05 },         // multiplica a vida de todos
   vida_por_onda: { value: 0.13, min: 0, max: 0.5, step: 0.01 },      // +13% de vida a cada onda da campanha
@@ -175,6 +181,34 @@ window.TABELAS = {
       { tipo: 'xama', n: 2, cada: 2, espera: 0.5 }, { tipo: 'ogro', n: 1, cada: 1, espera: 2 },
       { tipo: 'esqueleto', n: 6, cada: 1.0, espera: 3 }],
   ],
+
+  // ---- O herói: o mestre de obras que sobe de nível. niveis: a experiência total que leva a cada
+  //      nível (o 1 é o começo). Nível 2: especialidade de construção; nível 3: de guerra; nível 4:
+  //      melhoria (melhoria_nivel4); nível 5: as duas especialidades ficam mais fortes (os campos `5`).
+  //      A raça vem na hora de começar. Os nomes são genéricos de fantasia; a progressão segue a
+  //      estrutura de raça, classe e nível dos RPGs de mesa.
+  HEROI: {
+    niveis: [0, 35, 110, 230, 420],
+    racas: {
+      humano: { nome: 'Humano', lema: 'Versátil: aprende com tudo.', xp: 1.2 },
+      anao: { nome: 'Anão', lema: 'Mestre da pedra e da forja.', vida: 1.25 },
+      elfo: { nome: 'Elfo', lema: 'Ágil e de passo leve.', passo: 1.35 },
+      gnomo: { nome: 'Gnomo', lema: 'Engenhoso: gasta pouco.', custo: 0.9 },
+      meioorc: { nome: 'Meio-orc', lema: 'Braço forte no martelo.', martelo: 1.3 },
+    },
+    construcao: {
+      pedreiro: { nome: 'Pedreiro', curto: 'Torres mais fortes; conserta as vizinhas.',
+        vida: 1.25, reparo: 5, alcance: 1.6, vida5: 1.45, reparo5: 10 },
+      engenheiro: { nome: 'Engenheiro', curto: 'Obras muito mais rápidas.', martelo: 1.5, martelo5: 1.9 },
+      arquiteto: { nome: 'Arquiteto', curto: 'Torres e evoluções mais baratas.', custo: 0.85, custo5: 0.75 },
+    },
+    guerra: {
+      guerreiro: { nome: 'Guerreiro', curto: 'Espada em quem passa ao lado.', dano: 12, recarga: 0.9, alcance: 1.35, ar: false, golpes5: 2 },
+      patrulheiro: { nome: 'Patrulheiro', curto: 'Arco de longe; acerta voadores.', dano: 8, recarga: 0.8, alcance: 3.0, ar: true, flechas5: 2 },
+      mago: { nome: 'Mago', curto: 'Dardos mágicos que não erram.', dano: 3, recarga: 1.2, alcance: 2.6, ar: true, dardos: 3, dardos5: 5 },
+      clerigo: { nome: 'Clérigo', curto: 'Abençoa as torres em volta.', aura: 2.0, pressa: 0.2, cura: 4, pressa5: 0.35, cura5: 8 },
+    },
+  },
 
   // ---- Modo sem fim: a onda n (da 11 em diante) gasta ameaca_base + n × ameaca_por_onda pontos
   //      em grupos sorteados com rng(); o Ogro Rei volta a cada `chefe_a_cada` ondas.

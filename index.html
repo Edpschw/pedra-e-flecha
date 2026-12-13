@@ -1,0 +1,1156 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: Erguer o labirinto a pé, enquanto os brutos abrem brechas nele, rende 10 ondas de planejamento tenso e gostoso? -->
+<!-- Date: 2026-12-12 -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0c0a10">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Pedra e Flecha</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #0c0a10; overflow: hidden; overscroll-behavior: none;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  body { font-variant-numeric: tabular-nums; }
+  canvas { display: block; margin: 0 auto; touch-action: none; }
+  /* O jogo é em pé: com o celular deitado, um aviso pede para girá-lo. */
+  #girar { display: none; position: fixed; inset: 0; background: #0c0a10; color: #efe6d2;
+    font: 600 18px/1.5 system-ui, sans-serif; text-align: center; padding-top: 32vh; }
+  @media (orientation: landscape) and (pointer: coarse) and (max-height: 560px) { #girar { display: block; } }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="girar">Gire o celular para jogar em pé.</div>
+<script src="config.js?v=1"></script>
+<script src="fonte.js?v=1"></script>
+<script src="arte.js?v=1"></script>
+<script src="som.js?v=1"></script>
+<script src="jogo.js?v=1"></script>
+<script>
+'use strict';
+// A tela do Pedra e Flecha, em pé, para o celular. As regras ficam em jogo.js, a arte em arte.js,
+// a fonte em fonte.js e os sons em som.js; aqui ficam o passo fixo, a entrada, o desenho e as telas.
+
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
+const STEP = 1 / 60;            // simulation step in seconds; motion is per second, never per frame
+const W = 360, H = 640;         // em pé: o campo de 11 × 12 casas de 32 px em cima, o painel embaixo
+const PIXEL = true;             // pixel looks: whole-number scale, no smoothing
+const FONT = 'pixel';           // a fonte em pixel de fonte.js: escrever()
+const TITLE = 'Pedra e Flecha';
+const CONTROLS = [              // shown on the title screen
+  'Toque numa casa: veja o preço e o caminho novo.',
+  'Toque de novo: o mestre de obras ergue a torre.',
+  'Toque numa torre: evoluir, escolher o ramo, vender.',
+  'Chamar: a onda vem já, com ouro extra.',
+  'No computador: clique, setas e Espaço, 1 a 6,',
+  'U para evoluir, Z ou X para o ramo, V para vender,',
+  'N chama a onda, F acelera, P pausa, M tira o som.',
+];
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
+const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
+let seed;
+function rng() { // mulberry32; every gameplay random call reads this, never Math.random
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const events = []; // window.game.events: anything the game wants a run to see
+
+// ---- Screen ---------------------------------------------------------------------------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const TELA_DE_TOQUE = matchMedia('(pointer: coarse)').matches;
+function fit() { // fills the window at any size and pixel ratio; pixel art, never smoothed
+  const k = Math.min(innerWidth / W, innerHeight / H), dpr = devicePixelRatio || 1;
+  // No celular o jogo enche a tela (a tela densa esconde o pixel desigual); no computador, escala inteira.
+  const s = TELA_DE_TOQUE ? k : Math.max(1, Math.floor(k * dpr)) / dpr;
+  canvas.width = W; canvas.height = H;
+  canvas.style.width = (W * s) + 'px'; canvas.style.height = (H * s) + 'px';
+  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
+  canvas.style.imageRendering = 'pixelated';
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;
+}
+addEventListener('resize', fit); fit();
+function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
+function text(s, x, y, size, c, align = 'center') { // a fonte em pixel; size em múltiplos de 8 px
+  const esc = Math.max(1, Math.round(size / 8));
+  escrever(s, x, y - Math.round(3.5 * esc), c, { alinhar: align === 'center' ? 'c' : align === 'right' ? 'd' : 'e', escala: esc });
+}
+
+// ---- Input: keys by position (event.code), OS key repeat ignored ------------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code); // true for one step after the key goes down
+let usouTeclado = false;  // o cursor segue o mestre de obras só depois das setas ou do Espaço
+let toqueVisto = TELA_DE_TOQUE;
+/** Jogando com o dedo? Muda os textos das dicas, nunca as regras. */
+function ehToque() { return toqueVisto; }
+addEventListener('keydown', e => {
+  startAudio();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) { usouTeclado = true; toqueVisto = false; }
+  if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Backspace') e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('pointerdown', () => startAudio());
+addEventListener('blur', () => down.clear());
+// O ponteiro, em pixels do jogo. Os toques e cliques entram numa fila que o passo fixo lê, como as teclas.
+const mouse = { x: -1, y: -1, dentro: false, mexeu: false };
+const cliques = [];
+function posJogo(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height];
+}
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse') return; // o dedo não tem "passar por cima"
+  [mouse.x, mouse.y] = posJogo(e); mouse.dentro = true; mouse.mexeu = true;
+});
+canvas.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') mouse.dentro = false; });
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const toque = e.pointerType !== 'mouse', [x, y] = posJogo(e);
+  toqueVisto = toque; usouTeclado = false;
+  if (toque) mouse.dentro = false; else { mouse.x = x; mouse.y = y; mouse.dentro = true; }
+  cliques.push({ x, y, b: e.button, toque });
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---- Audio: started on first input, mute on M --------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)(); // a check may inject one
+    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    out.connect(ac.destination); audio = { ac, out };
+  }
+  if (audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+addEventListener('tune', () => setMuted(muted)); // the tweak panel (an add-on), when added, moved a value: the volume follows
+function tone(freq, dur, type = 'square', vol = 0.3) {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur);
+}
+
+// ---- Desenho: peças pequenas ---------------------------------------------------------------
+const UI = {
+  escuro: hexa('ui', 0), fundo: hexa('ui', 1), fundo2: hexa('ui', 2), borda: hexa('ui', 3), brilho: hexa('ui', 4),
+  texto: '#efe6d2', fraco: '#b3a7bf', ouro: hexa('ouro', 3), ruim: hexa('verm', 3), bom: hexa('gob', 3), gelo: hexa('gelo', 3),
+};
+const RUNA_PONTOS = [                          // as seis runas do portal, 3 × 3 pixels cada
+  [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]], [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]],
+  [[1, 0], [1, 1], [1, 2], [0, 2], [2, 0]], [[0, 0], [1, 0], [2, 0], [1, 1], [1, 2]],
+  [[0, 0], [0, 1], [0, 2], [1, 1], [2, 0], [2, 2]], [[0, 1], [1, 0], [2, 1], [1, 2]],
+];
+
+function caixa(x, y, w, h, fundo, borda) {
+  ctx.fillStyle = UI.escuro; ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+  ctx.fillStyle = borda || UI.borda; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = fundo || UI.fundo; ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+}
+function painel(r) {
+  caixa(r.x, r.y, r.w, r.h, UI.fundo, UI.borda);
+  ctx.fillStyle = UI.brilho; ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, 1);
+  ctx.fillStyle = hexa('ouro', 1);
+  for (const [x, y] of [[r.x + 2, r.y + 2], [r.x + r.w - 4, r.y + 2], [r.x + 2, r.y + r.h - 4], [r.x + r.w - 4, r.y + r.h - 4]]) ctx.fillRect(x, y, 2, 2);
+}
+function ic(nome, x, y) { const c = ARTE.icones[nome]; ctx.drawImage(c, Math.round(x), Math.round(y)); return c.width; }
+/** Uma tecla desenhada (o selo [N] dos botões); devolve a largura. */
+function tecla(txt, x, y) {
+  const w = larguraTexto(txt) + 4;
+  ctx.fillStyle = UI.escuro; ctx.fillRect(x, y, w + 2, 12);
+  ctx.fillStyle = hexa('pedra', 3); ctx.fillRect(x + 1, y + 1, w, 10);
+  ctx.fillStyle = hexa('pedra', 4); ctx.fillRect(x + 1, y + 1, w, 1);
+  ctx.fillStyle = hexa('pedra', 2); ctx.fillRect(x + 1, y + 10, w, 1);
+  escrever(txt, x + 3, y + 2, UI.escuro, { sombra: false });
+  return w + 2;
+}
+function pontoPx(x, y, cor) { ctx.fillStyle = cor; ctx.fillRect(Math.round(x), Math.round(y), 1, 1); }
+/** Linha de pixels inteiros (Bresenham), sem borrão. */
+function linhaPx(x0, y0, x1, y1, cor) {
+  x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+  ctx.fillStyle = cor;
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let e = dx + dy;
+  for (let i = 0; i < 600; i++) {
+    ctx.fillRect(x0, y0, 1, 1);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * e;
+    if (e2 >= dy) { e += dy; x0 += sx; }
+    if (e2 <= dx) { e += dx; y0 += sy; }
+  }
+}
+/** Um círculo pontilhado: um pixel a cada `passo` pixels de volta. */
+function anelPx(cx, cy, r, cor, passo = 4) {
+  const n = Math.max(8, Math.round(2 * Math.PI * r / passo));
+  ctx.fillStyle = cor;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * 2 * Math.PI;
+    ctx.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), 1, 1);
+  }
+}
+function sombraChao(cx, cy, rx, alfa = 0.32) {
+  ctx.fillStyle = `rgba(16, 12, 28, ${alfa})`;
+  cx = Math.round(cx); cy = Math.round(cy);
+  ctx.fillRect(cx - rx + 1, cy - 1, rx * 2 - 2, 1);
+  ctx.fillRect(cx - rx, cy, rx * 2, 1);
+  ctx.fillRect(cx - rx + 1, cy + 1, rx * 2 - 2, 1);
+}
+function barra(x, y, w, frac, cor) {
+  x = Math.round(x); y = Math.round(y);
+  ctx.fillStyle = UI.escuro; ctx.fillRect(x - 1, y - 1, w + 2, 4);
+  ctx.fillStyle = hexa('verm', 0); ctx.fillRect(x, y, w, 2);
+  ctx.fillStyle = cor; ctx.fillRect(x, y, Math.max(0, Math.round(w * Math.min(1, frac))), 2);
+}
+function corVida(f) { return f > 0.5 ? hexa('gob', 2) : f > 0.25 ? hexa('ouro', 2) : hexa('verm', 2); }
+function cantos(x, y, cor) {
+  ctx.fillStyle = cor;
+  for (const [ax, ay, dx, dy] of [[x, y, 1, 1], [x + TAM - 1, y, -1, 1], [x, y + TAM - 1, 1, -1], [x + TAM - 1, y + TAM - 1, -1, -1]]) {
+    ctx.fillRect(Math.min(ax, ax + dx * 4), ay, 5, 1);
+    ctx.fillRect(ax, Math.min(ay, ay + dy * 4), 1, 5);
+  }
+}
+function numeroFila(cx, y, n) {
+  const txt = String(n), w = larguraTexto(txt) + 4, x = Math.round(cx - w / 2);
+  ctx.fillStyle = UI.escuro; ctx.fillRect(x - 1, y - 1, w + 2, 11);
+  ctx.fillStyle = hexa('ouro', 2); ctx.fillRect(x, y, w, 9);
+  escrever(txt, x + 2, y + 1, UI.escuro, { sombra: false });
+}
+function fmt(v) { return String(Math.round(v * 100) / 100).replace('.', ','); }
+function telaEscura(a) { ctx.fillStyle = `rgba(12, 8, 18, ${a})`; ctx.fillRect(0, 0, W, H); }
+function variante(nivel, ramo) { return nivel >= 3 ? (ramo === 0 ? '3a' : '3b') : String(nivel); }
+function cxPx(x) { return CAMPO_X + x * TAM; }
+function cyPx(y) { return CAMPO_Y + y * TAM; }
+
+// ---- Onde fica cada coisa na tela (em pé) ------------------------------------------------------
+const BX = 4, BY = 32;                       // o canto do campo na tela
+const OX = BX - CAMPO_X, OY = BY - CAMPO_Y;  // das coordenadas de arte.js (o FUNDO) para a tela
+const FAIXA = { y: 420, h: 34 };             // chamar a onda e o que vem nela
+const LOJA = { y: 458, h: 60 };              // as seis torres
+const INFO = { x: 4, y: 522, w: 352, h: 114 }; // a torre aberta, a casa mirada, a ficha ou a dica
+const OURO_HUD = { x: 207, y: 15 };          // onde as moedas pousam
+
+// ---- Os botões: o desenho e o toque leem a mesma lista ------------------------------------------
+/** O que a prévia mostra: a próxima onda (na pausa) ou o que ainda falta desta (durante a onda). */
+function cartasPrevia() {
+  const cont = {}, ordem = [];
+  const somar = (tipo, n) => { if (!(tipo in cont)) { cont[tipo] = 0; ordem.push(tipo); } cont[tipo] += n; };
+  if (state.fase === 'onda') {
+    for (const e of state.inimigos) somar(e.tipo, 1);
+    for (let i = state.agendaI; i < state.agenda.length; i++) somar(state.agenda[i].tipo, 1);
+  } else for (const g of state.proxima) somar(g.tipo, g.n);
+  return ordem.slice(0, 4).map(tipo => ({ tipo, n: cont[tipo], novo: !state.vistos[tipo] }));
+}
+function botoesHUD() {
+  const bs = [];
+  bs.push({ acao: 'rapido', x: 288, y: 3, w: 32, h: 25 });
+  bs.push({ acao: 'pausa', x: 324, y: 3, w: 32, h: 25 });
+  bs.push({ acao: 'onda', x: 4, y: FAIXA.y, w: 158, h: FAIXA.h });
+  cartasPrevia().forEach((c, i) => bs.push({ acao: 'ficha', tipo: c.tipo, n: c.n, novo: c.novo, x: 166 + i * 48, y: FAIXA.y, w: 46, h: FAIXA.h }));
+  ORDEM_TORRES.forEach((tipo, i) => bs.push({ acao: 'pincel', tipo, x: 4 + i * 59, y: LOJA.y, w: 56, h: LOJA.h }));
+  const yb = INFO.y + INFO.h - 42, t = torreSelecionada();
+  if (t) {
+    const pronta = t.estado === 'pronta' && !t.evoluindo;
+    if (pronta && t.nivel === 1) bs.push({ acao: 'evoluir', ramo: -1, x: 8, y: yb, w: 218, h: 38 });
+    if (pronta && t.nivel === 2) [0, 1].forEach(r => bs.push({ acao: 'evoluir', ramo: r, x: 8 + r * 111, y: yb, w: 107, h: 38 }));
+    bs.push({ acao: 'vender', x: 230, y: yb, w: 122, h: 38 });
+  } else if (ordemSelecionada()) bs.push({ acao: 'vender', x: 230, y: yb, w: 122, h: 38 });
+  else if (state.mira) {
+    bs.push({ acao: 'erguer', x: 8, y: yb, w: 218, h: 38 });
+    bs.push({ acao: 'desistir', x: 230, y: yb, w: 122, h: 38 });
+  }
+  return bs;
+}
+function dentroDe(b, x, y) { return x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h; }
+function botaoEm(x, y) { return botoesHUD().find(b => dentroDe(b, x, y)) || null; }
+/** A casa do campo num ponto da tela, ou null fora das casas de obra (jogo.js lê esta). */
+function casaNoPonto(x, y) {
+  if (x < BX || y < BY) return null;
+  const c = Math.floor((x - BX) / TAM), l = Math.floor((y - BY) / TAM);
+  return dentroCampo(c, l) ? [c, l] : null;
+}
+
+// ---- A casa mirada (toque), sob o ponteiro (mouse) ou à frente do mestre de obras (teclado) ------
+function celulaCursor() {
+  if (state.mira) return state.mira;
+  if (state.mouseT >= 0) return mouse.dentro ? casaNoPonto(mouse.x, mouse.y) : null;
+  return usouTeclado ? casaFrente() : null;
+}
+let _previa = { chave: '', v: null };
+function previaCursor(cel) {
+  if (!cel) return null;
+  const [c, l] = cel;
+  const chave = `${c},${l},${state.versao},${state.pincel},${Math.floor(state.t * 4)}`;
+  if (_previa.chave === chave) return _previa.v;
+  let v;
+  const t = torreEm(c, l), o = ordemEm(c, l), r = ruinaEm(c, l);
+  if (t) v = { k: 'torre', c, l, t };
+  else if (o) v = { k: 'ordem', c, l, o };
+  else if (r) v = { k: 'ruina', c, l, r, custo: custoReerguer(r), bloqueia: !r.reservada && cercaria(c, l, true) };
+  else {
+    v = { k: 'vazia', c, l, custo: custoErguer(state.pincel), bloqueia: cercaria(c, l, true) };
+    if (!v.bloqueia) Object.assign(v, previaComCasa(c, l));
+  }
+  _previa = { chave, v };
+  return v;
+}
+
+// ---- Textos das fichas ---------------------------------------------------------------------------
+function linhasStats(tipo, s) {
+  const T = TABELAS.TORRES[tipo], L = [];
+  if (s.cura) L.push(`Cura ${fmt(s.cura)} de vida por s`);
+  else L.push(`Dano ${fmt(s.dano * tune.dano_torres)} a cada ${fmt(s.recarga)} s`);
+  L.push(`Alcance ${fmt(s.alcance)} · vida ${Math.round(s.vida * tune.vida_torres)}`);
+  const x = [];
+  if (!s.cura) x.push(T.ar ? 'acerta voadores' : 'só no chão');
+  if (s.area) x.push('em área');
+  if (s.lento) x.push(`lentidão ${Math.round((1 - s.lento) * 100)}%`);
+  if (s.saltos) x.push(`${s.saltos} saltos`);
+  if (s.perfura || tipo === 'raio') x.push('ignora armadura');
+  if (s.fogo) x.push(`fogo ${s.fogo} por s`);
+  if (s.pulso) x.push('pulso em volta');
+  if (s.quebra) x.push('racha armadura');
+  if (s.atordoa) x.push('paralisa');
+  if (s.espinhos) x.push(`espinhos ${s.espinhos}`);
+  if (s.todos) x.push('golpeia todos em volta');
+  if (s.pressa) x.push(`+${Math.round(s.pressa * 100)}% de ritmo em volta`);
+  if (x.length) L.push(x.join(' · '));
+  return L;
+}
+/** Escreve parágrafos um embaixo do outro, até `maxY`; devolve o y de baixo. */
+function blocos(linhas, x, y, w, maxY) {
+  for (const [txt, cor] of linhas) {
+    for (const l of quebrarTexto(txt, w)) {
+      if (y + 8 > maxY) return y;
+      escrever(l, x, y, cor);
+      y += FONTE_LINHA;
+    }
+  }
+  return y;
+}
+
+// ---- O campo ---------------------------------------------------------------------------------------
+function desenharJogo() {
+  clear('#0c0a10');
+  const cur = previaCursor(celulaCursor());
+  desenharCampo(cur);
+  desenharHUD(cur);
+}
+function desenharCampo(cur) {
+  const s = state;
+  const amp = s.tremor > 0 ? Math.min(3, Math.ceil(s.tremor * 8)) : 0;
+  const ox = amp ? Math.round(Math.sin(s.t * 97) * amp) : 0, oy = amp ? Math.round(Math.cos(s.t * 83) * amp) : 0;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(BX, BY, COLS * TAM, LINHAS * TAM); ctx.clip();
+  ctx.translate(OX + ox, OY + oy); // daqui em diante, as coordenadas do campo de arte.js
+  ctx.drawImage(FUNDO, 0, 0);
+  desenharPortal(s.t, s.runas);
+  desenharChao(cur);
+  desenharCoisas(cur);
+  desenharTiros();
+  desenharVoadores();
+  desenharEfeitos();
+  desenharMarcas(cur);
+  desenharAvisos();
+  desenharChefe();
+  desenharFaixa();
+  ctx.restore();
+}
+function desenharPortal(t, runas) {
+  const x = CAMPO_X + 5 * TAM - 8, y = CAMPO_Y;
+  ctx.drawImage((runas >= 6 ? ARTE.redemoinhoAceso : ARTE.redemoinho)[Math.floor(t * 6) % 4], x, y);
+  ARTE.runas.forEach(([rx, ry], i) => {
+    const aceso = i < runas;
+    if (aceso) { ctx.fillStyle = 'rgba(203, 162, 238, 0.55)'; ctx.fillRect(x + rx - 1, y + ry - 1, 5, 5); }
+    ctx.fillStyle = aceso ? (Math.floor(t * 5 + i) % 3 ? hexa('ouro', 4) : hexa('ouro', 3)) : hexa('roxo', 1);
+    for (const [px, py] of RUNA_PONTOS[i]) ctx.fillRect(x + rx + px, y + ry + py, 1, 1);
+  });
+}
+function desenharTrilha(trilha, cor, comSombra) {
+  if (trilha.length < 2) return;
+  const total = (trilha.length - 1) * TAM, passo = 8, off = (state.t * 16) % passo;
+  for (let d = off; d < total; d += passo) {
+    const i = Math.floor(d / TAM), f = (d - i * TAM) / TAM;
+    const [c0, l0] = trilha[i], [c1, l1] = trilha[i + 1];
+    const x = Math.round(cxPx(c0 + 0.5 + (c1 - c0) * f)), y = Math.round(cyPx(l0 + 0.5 + (l1 - l0) * f));
+    if (comSombra) { ctx.fillStyle = 'rgba(16, 12, 28, 0.55)'; ctx.fillRect(x, y + 1, 2, 2); }
+    ctx.fillStyle = cor; ctx.fillRect(x - 1, y, 2, 2);
+  }
+}
+function desenharAlcance(cx, cy, r, cor) {
+  const x = cxPx(cx), y = cyPx(cy), R = r * TAM;
+  ctx.fillStyle = 'rgba(255, 246, 214, 0.07)';
+  ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+  anelPx(x, y, R, cor, 3);
+}
+function desenharChao(cur) {
+  const s = state;
+  for (const f of s.fogos) { // piche em chamas
+    const cx = cxPx(f.x), cy = cyPx(f.y), r = f.r * TAM, k = 1 - f.t / f.dur;
+    ctx.fillStyle = `rgba(232, 112, 48, ${(0.1 + 0.2 * k).toFixed(3)})`;
+    ctx.beginPath(); ctx.ellipse(cx, cy, r, r * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+    for (let i = 0; i < 16; i++) {
+      const h = hash2(i, Math.floor(s.t * 12) + i * 7, 41), a = hash2(i, 3, 42) * Math.PI * 2, d = Math.sqrt(hash2(i, 5, 43)) * r;
+      pontoPx(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.6 - h * 5, h < 0.33 ? hexa('laranja', 3) : h < 0.66 ? hexa('laranja', 2) : hexa('verm', 2));
+    }
+  }
+  if (s.inimigos.some(e => e.voa) || (s.fase === 'preparo' && s.proxima.some(g => g.tipo === 'morcego'))) {
+    ctx.fillStyle = 'rgba(203, 162, 238, 0.5)'; // a rota reta dos voadores
+    const x = Math.round(cxPx(5.5)), off = Math.floor(s.t * 10) % 8;
+    for (let y = TAM + off; y < (LINHAS - 1) * TAM; y += 8) ctx.fillRect(x - 1, y, 2, 3);
+  }
+  const previa = cur && cur.k === 'vazia' && !cur.bloqueia && cur.trilha;
+  desenharTrilha(s.trilha, previa ? 'rgba(243, 237, 219, 0.4)' : hexa('osso', 3), !previa);
+  if (previa) desenharTrilha(cur.trilha, UI.gelo, true);
+  const tsel = torreSelecionada();
+  for (const t of s.torres) {
+    if (t.estado !== 'pronta') continue;
+    if (t === tsel || t.mostrarAlcance > 0 || (cur && cur.k === 'torre' && cur.t === t)) {
+      desenharAlcance(t.cx + 0.5, t.cy + 0.5, dadosTorre(t).alcance, t.tipo === 'santuario' ? UI.bom : UI.ouro);
+    }
+  }
+  if (cur && cur.k === 'vazia' && !cur.bloqueia) desenharAlcance(cur.c + 0.5, cur.l + 0.5, TABELAS.TORRES[s.pincel].niveis[0].alcance, UI.texto);
+  if (s.recusa) {
+    const x = cxPx(s.recusa.c), y = cyPx(s.recusa.l);
+    ctx.fillStyle = 'rgba(192, 64, 47, 0.45)'; ctx.fillRect(x, y, TAM, TAM);
+    linhaPx(x + 7, y + 7, x + 24, y + 24, UI.ruim); linhaPx(x + 24, y + 7, x + 7, y + 24, UI.ruim);
+  }
+  if (cur) {
+    const x = cxPx(cur.c), y = cyPx(cur.l), ruim = (cur.k === 'vazia' || cur.k === 'ruina') && cur.bloqueia;
+    if (ruim) { ctx.fillStyle = 'rgba(192, 64, 47, 0.35)'; ctx.fillRect(x, y, TAM, TAM); }
+    cantos(x, y, ruim ? UI.ruim : UI.ouro);
+  }
+  const sel = tsel || ordemSelecionada();
+  if (sel) cantos(cxPx(sel.cx), cyPx(sel.cy), UI.texto);
+}
+
+// Torres, ruínas, obras, inimigos no chão e o mestre de obras, do fundo para a frente.
+function desenharCoisas(cur) {
+  const s = state, lista = [];
+  for (const r of s.ruinas) lista.push([cyPx(r.cy + 1) - 1, () => desenharRuina(r)]);
+  for (const t of s.torres) lista.push([cyPx(t.cy + 1), () => desenharTorre(t)]);
+  s.ordens.forEach((o, i) => { if (o.tipo === 'erguer' && !o.iniciada) lista.push([cyPx(o.cy + 1) - 0.5, () => desenharPendente(o, i + 1)]); });
+  if (cur && cur.k === 'vazia' && !cur.bloqueia) {
+    lista.push([cyPx(cur.l + 1) - 0.25, () => {
+      ctx.globalAlpha = 0.5; ctx.drawImage(ARTE.torres[s.pincel]['1'].n, cxPx(cur.c), cyPx(cur.l) + TAM - 48); ctx.globalAlpha = 1;
+    }]);
+  }
+  for (const e of s.inimigos) if (!e.voa) lista.push([cyPx(e.y) + 6, () => desenharInimigo(e)]);
+  lista.push([cyPx(s.mestre.y) + 10, desenharMestre]);
+  lista.sort((a, b) => a[0] - b[0]);
+  for (const [, f] of lista) f();
+}
+function desenharTorre(t) {
+  const x = cxPx(t.cx), base = cyPx(t.cy) + TAM - 48;
+  const spr = ARTE.torres[t.tipo][variante(t.nivel, t.ramo)];
+  if (t.estado === 'obra') { // a torre sobe de dentro do andaime enquanto o martelo bate
+    const o = s_ordemDaTorre(t), p = o ? o.progresso : 0, h = Math.max(2, Math.round(48 * p));
+    ctx.drawImage(spr.n, 0, 48 - h, 32, h, x, base + 48 - h, 32, h);
+    ctx.drawImage(ARTE.andaime, x, base);
+    if (t.flash > 0) { ctx.globalAlpha = 0.6; ctx.drawImage(spr.b, 0, 48 - h, 32, h, x, base + 48 - h, 32, h); ctx.globalAlpha = 1; }
+    barra(x + 6, base + 6, 20, p, hexa('ouro', 2));
+    return;
+  }
+  ctx.drawImage(t.flash > 0 ? spr.b : spr.n, x, base);
+  if (t.curando > 0) { // o santuário cura: cruzinhas verdes subindo
+    const k = (state.t * 1.5 + t.id * 0.37) % 1;
+    ctx.fillStyle = hexa('gob', 3);
+    ctx.fillRect(x + 22, Math.round(base + 22 - k * 10), 3, 1); ctx.fillRect(x + 23, Math.round(base + 21 - k * 10), 1, 3);
+  }
+  if (t.evoluindo) {
+    const o = s_ordemDaTorre(t), ativa = o && state.ordens[0] === o && o.progresso > 0;
+    ctx.globalAlpha = ativa ? 1 : 0.55; ctx.drawImage(ARTE.andaime, x, base); ctx.globalAlpha = 1;
+    if (ativa) barra(x + 6, base + 6, 20, o.progresso, hexa('ouro', 2));
+    else if (o) numeroFila(x + 16, base + 22, state.ordens.indexOf(o) + 1);
+  }
+}
+function s_ordemDaTorre(t) { return state.ordens.find(o => o.torreId === t.id) || null; }
+function desenharPendente(o, n) {
+  const x = cxPx(o.cx), base = cyPx(o.cy) + TAM - 48;
+  ctx.globalAlpha = 0.3; ctx.drawImage(ARTE.torres[o.torre][variante(o.alvo, o.ramo)].n, x, base);
+  ctx.globalAlpha = 0.65; ctx.drawImage(ARTE.andaime, x, base); ctx.globalAlpha = 1;
+  numeroFila(x + 16, base + 22, n);
+}
+function desenharRuina(r) {
+  ctx.drawImage(ARTE.ruinas[r.tipo], cxPx(r.cx), cyPx(r.cy) + TAM - 40);
+  if (!r.reservada) return;
+  const i = state.ordens.findIndex(o => o.ruinaId === r.id && !o.iniciada);
+  if (i >= 0) desenharPendente(state.ordens[i], i + 1);
+}
+function desenharInimigo(e) {
+  const A = ARTE.inimigos[e.tipo], def = TABELAS.INIMIGOS[e.tipo];
+  const px = Math.round(cxPx(e.x)), py = Math.round(cyPx(e.y));
+  const set = e.atacando ? (e.golpeT > def.golpe_recarga - 0.25 ? A.ataca[0] : A.anda[0]) : A.anda[Math.floor(e.anda * 5) % 4];
+  const esq = e.lado < 0, topo = py + 6 - (A.h - 4), x0 = px - A.w / 2;
+  sombraChao(px, py + 6, A.w === 48 ? 12 : 7);
+  ctx.drawImage(e.flash > 0 ? (esq ? set.be : set.b) : (esq ? set.e : set.n), x0, topo);
+  if (e.lentoT > 0 && e.flash <= 0) { ctx.globalAlpha = 0.45; ctx.drawImage(esq ? set.ge : set.g, x0, topo); ctx.globalAlpha = 1; }
+}
+function desenharVoadores() {
+  for (const e of state.inimigos) {
+    if (!e.voa) continue;
+    const A = ARTE.inimigos[e.tipo], set = A.anda[Math.floor(state.t * 10 + e.id) % 4];
+    const px = Math.round(cxPx(e.x)), py = Math.round(cyPx(e.y)), voo = Math.round(Math.sin(state.t * 5 + e.id) * 2);
+    sombraChao(px, py + 6, 5, 0.22);
+    const esq = e.lado < 0, x0 = px - 16, y0 = py - 28 + voo;
+    ctx.drawImage(e.flash > 0 ? (esq ? set.be : set.b) : (esq ? set.e : set.n), x0, y0);
+    if (e.lentoT > 0 && e.flash <= 0) { ctx.globalAlpha = 0.45; ctx.drawImage(esq ? set.ge : set.g, x0, y0); ctx.globalAlpha = 1; }
+  }
+}
+function desenharMestre() {
+  const m = state.mestre, px = Math.round(cxPx(m.x)), py = Math.round(cyPx(m.y));
+  const set = m.martelando ? ARTE.mestre.martelo[m.batida > 0.15 ? 1 : 0]
+    : m.andando ? ARTE.mestre.anda[Math.floor(m.passo * 9) % 4] : ARTE.mestre.anda[0];
+  ctx.fillStyle = 'rgba(255, 230, 138, 0.45)'; // o anel dourado de quem você controla
+  ctx.fillRect(px - 7, py + 8, 14, 1); ctx.fillRect(px - 9, py + 7, 2, 1); ctx.fillRect(px + 7, py + 7, 2, 1);
+  sombraChao(px, py + 6, 7);
+  ctx.drawImage(m.lado < 0 ? set.e : set.n, px - 16, py + 6 - 28);
+  if (m.esperando && Math.floor(state.t * 3) % 2) escrever('...', px, py - 26, UI.texto, { alinhar: 'c' });
+}
+function desenharTiros() {
+  for (const p of state.tiros) {
+    const x = cxPx(p.x), y = cyPx(p.y);
+    if (p.k === 'pedra') {
+      const k = Math.min(1, p.t / p.dur), alt = 88 * k * (1 - k);
+      sombraChao(x, y + 4, 2, 0.25);
+      const sx = Math.round(x) - 2, sy = Math.round(y - alt) - 2;
+      ctx.fillStyle = UI.escuro; ctx.fillRect(sx - 1, sy, 6, 4); ctx.fillRect(sx, sy - 1, 4, 6);
+      ctx.fillStyle = p.fogo ? hexa('terra', 1) : hexa('pedra', 2); ctx.fillRect(sx, sy, 4, 4);
+      ctx.fillStyle = p.fogo ? hexa('laranja', 3) : hexa('pedra', 3); ctx.fillRect(sx, sy, 2, 2);
+      continue;
+    }
+    const dx = Math.cos(p.ang), dy = Math.sin(p.ang);
+    if (p.k === 'flecha') {
+      linhaPx(x - dx * 6, y - dy * 6, x, y, hexa('terra', 3));
+      pontoPx(x - dx * 6, y - dy * 6, hexa('verm', 3)); pontoPx(x, y, hexa('osso', 3));
+    } else if (p.k === 'virote') {
+      linhaPx(x - dx * 8, y - dy * 8 + 1, x, y + 1, hexa('contorno', 0));
+      linhaPx(x - dx * 8, y - dy * 8, x, y, hexa('pedra', 2)); pontoPx(x, y, hexa('pedra', 4));
+    } else if (p.k === 'gelo') {
+      pontoPx(x - dx * 3, y - dy * 3, hexa('gelo', 2));
+      ctx.fillStyle = hexa('gelo', 3); ctx.fillRect(Math.round(x) - 1, Math.round(y), 3, 1); ctx.fillRect(Math.round(x), Math.round(y) - 1, 1, 3);
+      pontoPx(x, y, hexa('gelo', 4));
+    } else if (p.k === 'lanca') {
+      linhaPx(x - dx * 9, y - dy * 9, x, y, hexa('gelo', 2)); linhaPx(x - dx * 4, y - dy * 4, x, y, hexa('gelo', 4));
+    }
+  }
+}
+function desenharRaio(e) {
+  const pts = e.pts.map(([cx, cy]) => [cxPx(cx), cyPx(cy)]);
+  const brilho = e.forte ? hexa('ouro', 3) : hexa('gelo', 3), nucleo = e.forte ? hexa('ouro', 4) : hexa('gelo', 4);
+  const fase = Math.floor(e.t * 40);
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+    const nx = -(y1 - y0), ny = x1 - x0, L = Math.hypot(nx, ny) || 1;
+    let ax = x0, ay = y0;
+    for (let j = 1; j <= 4; j++) {
+      const f = j / 4, jit = j < 4 ? (hash2(i * 7 + j, fase, 51) - 0.5) * 9 : 0;
+      const bx = x0 + (x1 - x0) * f + nx / L * jit, by = y0 + (y1 - y0) * f + ny / L * jit;
+      linhaPx(ax + 1, ay, bx + 1, by, brilho); linhaPx(ax, ay, bx, by, nucleo);
+      ax = bx; ay = by;
+    }
+  }
+}
+function desenharEfeitos() {
+  for (const e of state.efeitos) {
+    const k = e.t / e.dur, x = cxPx(e.x), y = cyPx(e.y);
+    switch (e.k) {
+      case 'poeira': {
+        ctx.globalAlpha = 1 - k;
+        const r = 2 + 7 * k;
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6 + e.s) * Math.PI * 2;
+          pontoPx(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.5 - k * 3, i % 2 ? hexa('pedra', 3) : hexa('osso', 2));
+        }
+        ctx.globalAlpha = 1; break;
+      }
+      case 'faisca':
+        for (let i = 0; i < 4; i++) {
+          const a = (0.15 + i * 0.23 + e.s * 0.2) * Math.PI;
+          pontoPx(x + Math.cos(a) * 7 * k, y - Math.sin(a) * 8 * k + 10 * k * k, i % 2 ? hexa('ouro', 4) : hexa('ouro', 3));
+        }
+        break;
+      case 'golpe': {
+        const r = 1 + Math.round(3 * (1 - k)), gx = Math.round(x), gy = Math.round(y);
+        ctx.fillStyle = hexa('ouro', 4); ctx.fillRect(gx - r, gy, 2 * r + 1, 1); ctx.fillRect(gx, gy - r, 1, 2 * r + 1);
+        break;
+      }
+      case 'morte': {
+        const r = 3 + 9 * k, n = e.chefe ? 16 : 8;
+        ctx.globalAlpha = 1 - k;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n + e.s) * Math.PI * 2;
+          ctx.fillStyle = i % 2 ? hexa('osso', 3) : hexa('pelo', 4);
+          ctx.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y - (e.voa ? 16 : 8) + Math.sin(a) * r * 0.7), 2, 2);
+        }
+        ctx.globalAlpha = 1; break;
+      }
+      case 'raio': desenharRaio(e); break;
+      case 'anel': ctx.globalAlpha = 1 - k; anelPx(x, y, e.r * TAM * (0.35 + 0.65 * k), e.cor, 3); ctx.globalAlpha = 1; break;
+      case 'cura': {
+        ctx.globalAlpha = 1 - k;
+        const cx = Math.round(x), cy = Math.round(y - 6 * k);
+        ctx.fillStyle = hexa('gob', 3); ctx.fillRect(cx - 1, cy, 3, 1); ctx.fillRect(cx, cy - 1, 1, 3);
+        ctx.globalAlpha = 1; break;
+      }
+      case 'gelinho':
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5 + e.s) * Math.PI * 2;
+          pontoPx(x + Math.cos(a) * 5 * k, y + Math.sin(a) * 5 * k, i % 2 ? hexa('gelo', 4) : hexa('gelo', 3));
+        }
+        break;
+      case 'corte': ctx.globalAlpha = 1 - k; linhaPx(x - 4, y - 3, x + 4, y + 3, hexa('osso', 3)); ctx.globalAlpha = 1; break;
+      case 'quebra':
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10 + e.s) * Math.PI * 2, v = 6 + (i % 3) * 3;
+          ctx.fillStyle = i % 3 ? hexa('pedra', 2) : hexa('pedra', 3);
+          ctx.fillRect(Math.round(x + Math.cos(a) * v * k * 1.6), Math.round(y - 10 + Math.sin(a) * v * k - 14 * k + 26 * k * k), 2, 2);
+        }
+        break;
+    }
+  }
+}
+// Barras de vida, alertas e o preço sob o ponteiro: por cima de tudo no campo.
+function desenharMarcas(cur) {
+  const s = state, piscar = Math.floor(s.t * 4) % 2 === 0;
+  for (const t of s.torres) {
+    const x = cxPx(t.cx), topo = cyPx(t.cy) + TAM - 48;
+    if (t.estado === 'pronta' && t.vida < t.vidaMax) barra(x + 6, topo, 20, t.vida / t.vidaMax, corVida(t.vida / t.vidaMax));
+    if (t.atacadaT > 0 && piscar) ic('alerta', x + 14, Math.max(1, topo - 12));
+  }
+  for (const e of s.inimigos) {
+    const A = ARTE.inimigos[e.tipo], px = Math.round(cxPx(e.x)), py = Math.round(cyPx(e.y));
+    const topo = e.voa ? py - 28 : py + 6 - (A.h - 4) + (A.h === 48 ? 0 : 2);
+    if (e.vida < e.vidaMax) { const bw = A.w === 48 ? 24 : 14; barra(px - bw / 2, topo - 2, bw, e.vida / e.vidaMax, corVida(e.vida / e.vidaMax)); }
+    if (e.espera > 0 && piscar) ic('alerta', px - 2, Math.max(1, topo - 13));
+    if (e.atordoadoT > 0) {
+      const a = s.t * 9;
+      for (let i = 0; i < 2; i++) pontoPx(px + Math.cos(a + i * Math.PI) * 5, topo - 4 + Math.sin(a + i * Math.PI) * 1.5, hexa('ouro', 4));
+    }
+  }
+  if (!cur) return;
+  const x = cxPx(cur.c) + 16, y = Math.max(2, cyPx(cur.l) + TAM - 48 - 12);
+  if ((cur.k === 'vazia' || cur.k === 'ruina') && cur.bloqueia) {
+    const txt = 'fecharia o caminho', w = larguraTexto(txt) + 6;
+    const x0 = Math.round(Math.max(CAMPO_X + 2, Math.min(CAMPO_X + COLS * TAM - 2 - w, x - w / 2)));
+    caixa(x0, y, w, 11, UI.fundo, UI.ruim);
+    escrever(txt, x0 + 3, y + 2, UI.ruim);
+  } else if (cur.k === 'vazia' || (cur.k === 'ruina' && !cur.r.reservada)) {
+    const txt = String(cur.custo), w = larguraTexto(txt) + 14, x0 = Math.round(x - w / 2);
+    caixa(x0, y, w, 11, UI.fundo, UI.borda);
+    ic('moeda0', x0 + 2, y + 2);
+    escrever(txt, x0 + 11, y + 2, s.ouro >= cur.custo ? UI.ouro : UI.ruim);
+  }
+}
+function desenharAvisos() {
+  const usados = [];
+  for (const a of state.avisos) {
+    const k = a.t / a.dur, w = larguraTexto(a.txt);
+    let x = cxPx(a.x), y = Math.round(cyPx(a.y) - 10 - k * 10);
+    x = Math.round(Math.max(CAMPO_X + 2 + w / 2, Math.min(CAMPO_X + COLS * TAM - 2 - w / 2, x)));
+    for (let i = 0; i < 6 && usados.some(b => Math.abs(b.x - x) < (b.w + w) / 2 + 2 && Math.abs(b.y - y) < 11); i++) y -= 11;
+    y = Math.max(2, y);
+    usados.push({ x, y, w });
+    ctx.globalAlpha = k > 0.75 ? (1 - k) / 0.25 : 1;
+    escrever(a.txt, x, y, a.cor, { alinhar: 'c' });
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ---- Em cima do campo (coordenadas do campo) -----------------------------------------------------------
+function desenharChefe() {
+  const o = state.inimigos.find(e => TABELAS.INIMIGOS[e.tipo].chefe);
+  if (!o) return;
+  escrever(TABELAS.INIMIGOS[o.tipo].nome, CAMPO_X + 6, 4, UI.ruim);
+  barra(CAMPO_X + 6, 14, 130, o.vida / o.vidaMax, hexa('verm', 2));
+}
+function desenharFaixa() {
+  const s = state;
+  if (s.fase !== 'onda' || s.agendaT > 1.6) return;
+  const txt = s.onda > ONDAS_CAMPANHA ? `ONDA ${s.onda}` : `ONDA ${s.onda} DE ${ONDAS_CAMPANHA}`;
+  const w = larguraTexto(txt) * 2 + 20, cx = CAMPO_X + COLS * TAM / 2, x = Math.round(cx - w / 2), y = 150;
+  ctx.fillStyle = 'rgba(20, 15, 28, 0.82)'; ctx.fillRect(x, y - 7, w, 28);
+  ctx.fillStyle = hexa('ouro', 1); ctx.fillRect(x, y - 7, w, 1); ctx.fillRect(x, y + 20, w, 1);
+  escrever(txt, cx, y, UI.ouro, { alinhar: 'c', escala: 2 });
+}
+
+// ---- O painel (coordenadas da tela) -------------------------------------------------------------------
+let _cursorCss = '';
+function desenharHUD(cur) {
+  const bs = botoesHUD();
+  const hover = mouse.dentro ? bs.find(b => dentroDe(b, mouse.x, mouse.y)) || null : null;
+  desenharCaminho(cur);
+  desenharTopo(bs, hover);
+  ctx.fillStyle = UI.escuro; ctx.fillRect(0, BY + LINHAS * TAM, W, H - BY - LINHAS * TAM);
+  for (const b of bs) {
+    if (b.acao === 'onda') desenharBotaoOnda(b, b === hover);
+    else if (b.acao === 'ficha') desenharCarta(b, b === hover);
+    else if (b.acao === 'pincel') desenharLoja(b, b === hover);
+  }
+  desenharInfo(cur, bs, hover);
+  desenharMoedas();
+  const css = hover || (state.mouseT >= 0 && cur) ? 'pointer' : 'default';
+  if (css !== _cursorCss) { canvas.style.cursor = css; _cursorCss = css; }
+}
+/** O tamanho do caminho, no canto do campo: é o placar do labirinto. */
+function desenharCaminho(cur) {
+  let txt = `caminho ${state.caminho}`, cor = UI.texto;
+  if (cur && cur.k === 'vazia') {
+    if (cur.bloqueia) { txt = 'fecharia!'; cor = UI.ruim; }
+    else if (cur.caminho !== state.caminho) { txt = `caminho ${state.caminho} > ${cur.caminho}`; cor = UI.gelo; }
+  }
+  const w = larguraTexto(txt) + 18, x = BX + COLS * TAM - w - 3, y = BY + 3;
+  ctx.fillStyle = 'rgba(20, 15, 28, 0.78)'; ctx.fillRect(x, y, w, 13);
+  ic('pegadas', x + 3, y + 3);
+  escrever(txt, x + 14, y + 3, cor);
+}
+function desenharTopo(bs, hover) {
+  const s = state, nOnda = s.fase === 'onda' ? s.onda : s.onda + 1;
+  ctx.fillStyle = UI.fundo; ctx.fillRect(0, 0, W, BY - 2);
+  ctx.fillStyle = UI.borda; ctx.fillRect(0, BY - 2, W, 1);
+  ctx.fillStyle = UI.escuro; ctx.fillRect(0, BY - 1, W, 1);
+  ic('bandeira', 5, 10);
+  escrever(s.semFim || nOnda > ONDAS_CAMPANHA ? `Onda ${nOnda}` : `Onda ${nOnda}/${ONDAS_CAMPANHA}`, 17, 8, UI.texto, { escala: 2 });
+  ic('coracao', 142, 11);
+  escrever(String(s.vidas), 155, 8, s.vidas <= 5 ? UI.ruim : UI.texto, { escala: 2 });
+  ic('moeda0', OURO_HUD.x - 3, OURO_HUD.y - 3);
+  escrever(String(Math.floor(s.ouro)), 214, 8, UI.ouro, { escala: 2 });
+  for (const b of bs) {
+    if (b.acao !== 'rapido' && b.acao !== 'pausa') continue;
+    const ligado = b.acao === 'rapido' && s.rapido;
+    caixa(b.x, b.y, b.w, b.h, ligado ? hexa('ouro', 0) : UI.fundo2, ligado || b === hover ? UI.ouro : UI.borda);
+    const c = ARTE.icones[b.acao];
+    ic(b.acao, b.x + Math.floor((b.w - c.width) / 2), b.y + Math.floor((b.h - c.height) / 2));
+  }
+}
+function desenharBotaoOnda(b, hov) {
+  const s = state, preparo = s.fase === 'preparo';
+  const pulso = preparo && Math.floor(s.t * 2) % 2 === 0 && (s.onda > 0 || s.torres.length > 0);
+  caixa(b.x, b.y, b.w, b.h, preparo ? hexa('ouro', 0) : UI.fundo, preparo && (pulso || hov) ? UI.ouro : hexa('ouro', 1));
+  if (preparo) {
+    escrever(s.onda === 0 ? 'Chamar' : 'Chamar já', b.x + 6, b.y + 4, UI.texto, { escala: 2 });
+    const bonus = Math.floor(tune.bonus_chamar_cedo * s.contagem);
+    escrever(s.onda === 0 ? 'a onda 1, quando quiser' : `onda ${s.onda + 1} em ${Math.ceil(s.contagem)} s` + (bonus > 0 ? ` · +${bonus} ouro` : ''),
+      b.x + 6, b.y + 22, UI.ouro);
+    if (!ehToque()) escrever('N', b.x + b.w - 6, b.y + 4, UI.fraco, { alinhar: 'd' });
+  } else {
+    escrever(`Onda ${s.onda}`, b.x + 6, b.y + 4, UI.texto, { escala: 2 });
+    escrever(`faltam ${s.agenda.length - s.agendaI + s.inimigos.length} inimigos`, b.x + 6, b.y + 22, UI.fraco);
+  }
+}
+function desenharCarta(b, hov) {
+  const fixo = state.fichaFixa === b.tipo;
+  caixa(b.x, b.y, b.w, b.h, fixo ? UI.fundo2 : UI.fundo, hov || fixo ? UI.ouro : UI.borda);
+  const img = ARTE.inimigos[b.tipo].anda[0].n;
+  ctx.save(); ctx.beginPath(); ctx.rect(b.x + 1, b.y + 1, 24, b.h - 2); ctx.clip();
+  if (b.tipo === 'ogro') ctx.drawImage(img, b.x - 12, b.y - 10);
+  else if (b.tipo === 'morcego') ctx.drawImage(img, b.x - 4, b.y + 5);
+  else ctx.drawImage(img, b.x - 4, b.y + 1);
+  ctx.restore();
+  if (b.novo) ic('alerta', b.x + b.w - 8, b.y + 4);
+  escrever('×' + b.n, b.x + 26, b.y + 20, UI.texto);
+}
+function desenharLoja(b, hov) {
+  const T = TABELAS.TORRES[b.tipo], esc = state.pincel === b.tipo, custo = custoErguer(b.tipo);
+  caixa(b.x, b.y, b.w, b.h, esc ? UI.fundo2 : UI.fundo, esc ? UI.ouro : hov ? UI.brilho : UI.borda);
+  ctx.save(); ctx.beginPath(); ctx.rect(b.x + 1, b.y + 1, b.w - 2, 38); ctx.clip();
+  ctx.drawImage(ARTE.torres[b.tipo]['1'].n, b.x + 12, b.y - 7);
+  ctx.restore();
+  const txt = String(custo), w = larguraTexto(txt) * 2 + 10, x0 = Math.round(b.x + (b.w - w) / 2);
+  ic('moeda0', x0, b.y + 45);
+  escrever(txt, x0 + 10, b.y + 42, state.ouro >= custo ? UI.ouro : UI.ruim, { escala: 2 });
+  if (T.ar) ic('asa', b.x + 3, b.y + 3);
+  if (!ehToque()) escrever(String(ORDEM_TORRES.indexOf(b.tipo) + 1), b.x + b.w - 4, b.y + 3, UI.fraco, { alinhar: 'd' });
+}
+
+// ---- A ficha de baixo: uma coisa de cada vez -----------------------------------------------------
+/** Um parágrafo na escala 2; devolve o y de baixo. */
+function texto2(txt, x, y, w, cor, maxY) {
+  for (const l of quebrarTexto(txt, Math.floor(w / 2))) {
+    if (y + 14 > maxY) break;
+    escrever(l, x, y, cor, { escala: 2 });
+    y += 2 * FONTE_LINHA;
+  }
+  return y;
+}
+function desenharInfo(cur, bs, hover) {
+  const r = INFO, x = r.x + 6, w = r.w - 12;
+  painel(r);
+  const t = torreSelecionada(), o = ordemSelecionada();
+  if (t) fichaTorre(t, bs, hover, x, w);
+  else if (o) fichaOrdem(o, bs, hover, x, w);
+  else if (state.mira && cur) fichaMira(cur, bs, hover, x, w);
+  else if (hover && hover.acao === 'pincel') fichaPincel(hover.tipo, x, w);
+  else if ((hover && hover.acao === 'ficha') || state.fichaFixa) fichaInimigo(hover && hover.acao === 'ficha' ? hover.tipo : state.fichaFixa, x, w, !(hover && hover.acao === 'ficha'));
+  else {
+    const dica = dicaAtual();
+    if (dica) fichaDica(dica, x, w);
+    else fichaPincel(state.pincel, x, w);
+  }
+  for (const b of bs) if (['evoluir', 'vender', 'erguer', 'desistir'].includes(b.acao)) desenharAcao(b, b === hover, t, cur);
+}
+function titulo(txt, x, cor, direita, corDireita) {
+  escrever(txt, x, INFO.y + 7, cor, { escala: 2 });
+  if (direita) escrever(direita, INFO.x + INFO.w - 6, INFO.y + 11, corDireita || UI.fraco, { alinhar: 'd' });
+}
+function fichaTorre(t, bs, hover, x, w) {
+  const T = TABELAS.TORRES[t.tipo], yb = INFO.y + INFO.h - 41;
+  titulo(nomeTorre(t), x, UI.ouro, t.estado === 'obra' ? 'em obra' : `nível ${t.nivel}`);
+  barra(x, INFO.y + 27, w, t.vida / t.vidaMax, corVida(t.vida / t.vidaMax));
+  const alvoB = bs.find(b => b.acao === 'evoluir' && ((hover === b) || state.armado === 'evoluir' + b.ramo));
+  let linhas;
+  if (t.estado === 'obra') linhas = [['O mestre de obras ainda está erguendo esta torre.', UI.fraco]];
+  else if (alvoB) {
+    const alvo2 = alvoB.ramo >= 0 ? T.ramos[alvoB.ramo] : T.niveis[1];
+    linhas = [[alvoB.ramo >= 0 ? `${alvo2.nome}: ${alvo2.texto}` : 'No nível 2:', UI.gelo]].concat(linhasStats(t.tipo, alvo2).map(l => [l, UI.texto]));
+  } else {
+    linhas = linhasStats(t.tipo, dadosTorre(t)).map(l => [l, UI.texto]);
+    linhas.push([`Vida ${Math.ceil(t.vida)} de ${t.vidaMax}`, UI.fraco]);
+    if (t.evoluindo) linhas.push(['Evolução na fila de obras.', UI.ouro]);
+    else if (t.nivel === 3) linhas.push(['Nível máximo.', UI.fraco]);
+    else if (t.nivel === 2) linhas.push(['Escolha um dos dois ramos:', UI.ouro]);
+  }
+  if (state.armado) linhas.unshift(['Toque de novo no botão para confirmar.', UI.ouro]);
+  blocos(linhas, x, INFO.y + 33, w, yb);
+}
+function fichaOrdem(o, bs, hover, x, w) {
+  const T = TABELAS.TORRES[o.torre];
+  titulo(`${o.tipo === 'reerguer' ? 'Reerguer' : 'Erguer'} ${T.nome}`, x, UI.ouro, 'na fila');
+  const linhas = [[`Obra número ${state.ordens.indexOf(o) + 1} da fila. O ouro já foi pago e volta se você cancelar.`, UI.fraco]];
+  if (state.armado) linhas.unshift(['Toque de novo no botão para confirmar.', UI.ouro]);
+  blocos(linhas, x, INFO.y + 30, w, INFO.y + INFO.h - 41);
+}
+function fichaMira(cur, bs, hover, x, w) {
+  const yb = INFO.y + INFO.h - 41; // o topo dos botões, menos a borda
+  if (cur.k === 'ruina') {
+    const T = TABELAS.TORRES[cur.r.tipo];
+    titulo(`Reerguer ${T.nome}?`, x, UI.ouro);
+    blocos(cur.bloqueia ? [['Reerguer aqui fecharia o caminho dos inimigos.', UI.ruim]]
+      : [[`Volta no nível ${cur.r.nivel} pela metade do que custou.`, UI.texto], ['Toque de novo na ruína ou em Reerguer.', UI.fraco]],
+    x, INFO.y + 30, w, yb);
+    return;
+  }
+  const T = TABELAS.TORRES[state.pincel];
+  titulo(`Erguer ${T.nome}?`, x, UI.ouro);
+  let linhas;
+  if (cur.bloqueia) linhas = [['Aqui a torre fecharia o caminho dos inimigos. Escolha outra casa.', UI.ruim]];
+  else {
+    linhas = [[cur.caminho === state.caminho ? `O caminho fica com ${cur.caminho} casas.` : `O caminho vai de ${state.caminho} para ${cur.caminho} casas.`, UI.gelo]];
+    linhas = linhas.concat(linhasStats(state.pincel, T.niveis[0]).slice(0, 2).map(l => [l, UI.texto]));
+    linhas.push(['Toque de novo na casa ou em Erguer.', UI.fraco]);
+  }
+  blocos(linhas, x, INFO.y + 30, w, yb);
+}
+function fichaPincel(tipo, x, w) {
+  const T = TABELAS.TORRES[tipo];
+  titulo(T.nome, x, UI.ouro, 'toque numa casa', UI.fraco);
+  const linhas = [[T.papel, UI.fraco]].concat(linhasStats(tipo, T.niveis[0]).map(l => [l, UI.texto]));
+  linhas.push([`Ramos: ${T.ramos[0].nome} ou ${T.ramos[1].nome}`, UI.fraco]);
+  if (state.ordens.length) linhas.push([`Obras na fila: ${state.ordens.length}`, UI.texto]);
+  blocos(linhas, x, INFO.y + 30, w, INFO.y + INFO.h - 4);
+}
+function fichaInimigo(tipo, x, w, fixa) {
+  const d = TABELAS.INIMIGOS[tipo], n = Math.max(1, state.fase === 'onda' ? state.onda : state.onda + 1);
+  titulo(d.nome, x, UI.ouro, `-${d.vidas} ${d.vidas > 1 ? 'vidas' : 'vida'} se passar`, UI.ruim);
+  const linhas = [
+    [`Vida ${vidaDe(tipo, n)} · armadura ${d.armadura} · vel ${fmt(d.vel * tune.velocidade_inimigos)} · ouro ${Math.max(1, Math.round(d.ouro * tune.ouro_abates))}`, UI.texto],
+    [d.texto, UI.fraco],
+  ];
+  if (d.voa) linhas.push(['Só Arqueiros, Gelo e Raio o acertam.', UI.texto]);
+  if (fixa) linhas.push(['Toque na carta para fechar.', UI.fraco]);
+  blocos(linhas, x, INFO.y + 30, w, INFO.y + INFO.h - 4);
+}
+function fichaDica(dica, x, w) {
+  ic('pergaminho', x, INFO.y + 7);
+  escrever('Dica', x + 13, INFO.y + 8, UI.ouro);
+  texto2(dica, x, INFO.y + 24, w, UI.texto, INFO.y + INFO.h - 2);
+}
+function desenharAcao(b, hov, t, cur) {
+  const armado = state.armado === b.acao + (b.ramo === undefined ? '' : b.ramo);
+  caixa(b.x, b.y, b.w, b.h, armado ? hexa('ouro', 0) : hov ? UI.fundo2 : UI.fundo, armado || hov ? UI.ouro : UI.borda);
+  const preco = (v, x, y) => {
+    ic('moeda0', x, y + 3);
+    escrever(String(v), x + 10, y, state.ouro >= v ? UI.ouro : UI.ruim, { escala: 2 });
+  };
+  const letra = (l) => { if (!ehToque()) escrever(l, b.x + b.w - 5, b.y + 4, UI.fraco, { alinhar: 'd' }); };
+  if (b.acao === 'evoluir') {
+    const T = TABELAS.TORRES[t.tipo], custo = custoEvolucao(t, b.ramo);
+    if (b.ramo < 0) {
+      escrever(armado ? 'Confirmar' : 'Evoluir', b.x + 8, b.y + 12, UI.texto, { escala: 2 });
+      preco(custo, b.x + b.w - 70, b.y + 12);
+      letra('U');
+    } else {
+      escrever(armado ? 'toque de novo' : T.ramos[b.ramo].nome, b.x + 6, b.y + 5, armado ? UI.ouro : UI.texto);
+      preco(custo, b.x + 6, b.y + 18);
+      letra(b.ramo === 0 ? 'Z' : 'X');
+    }
+  } else if (b.acao === 'vender') {
+    let txt, valor;
+    if (t && t.estado === 'pronta') {
+      const extra = state.ordens.filter(o => o.tipo === 'evoluir' && o.torreId === t.id).reduce((a, o) => a + o.custo, 0);
+      txt = 'Vender'; valor = valorVenda(t) + extra;
+    } else {
+      const o = t ? s_ordemDaTorre(t) : ordemSelecionada();
+      txt = 'Cancelar'; valor = o ? o.custo : 0;
+    }
+    escrever(armado ? 'Confirmar' : txt, b.x + 8, b.y + 5, UI.texto, { escala: 2 });
+    escrever(`+${valor} de ouro`, b.x + 8, b.y + 25, UI.ouro);
+    letra('V');
+  } else if (b.acao === 'erguer') {
+    const ruim = !cur || cur.bloqueia;
+    escrever(cur && cur.k === 'ruina' ? 'Reerguer' : 'Erguer', b.x + 8, b.y + 12, ruim ? UI.fraco : UI.texto, { escala: 2 });
+    if (cur && !cur.bloqueia) preco(cur.custo, b.x + b.w - 70, b.y + 12);
+  } else if (b.acao === 'desistir') {
+    escrever('Voltar', b.x + b.w / 2, b.y + 12, UI.texto, { alinhar: 'c', escala: 2 });
+  }
+}
+function desenharMoedas() {
+  for (const e of state.efeitos) {
+    if (e.k !== 'moeda') continue;
+    const k = Math.min(1, e.t / e.dur), q = k * k * (3 - 2 * k);
+    const x0 = cxPx(e.x) + OX, y0 = cyPx(e.y) + OY;
+    const x = x0 + (OURO_HUD.x - x0) * q, y = y0 + (OURO_HUD.y - y0) * q - Math.sin(k * Math.PI) * 18;
+    ctx.drawImage(ARTE.icones['moeda' + (Math.floor(e.t * 12) % 3)], Math.round(x) - 3, Math.round(y) - 3);
+  }
+}
+
+// ---- As outras telas ---------------------------------------------------------------------------------
+const BOTOES_PAUSA = [['voltar', 300], ['som', 352], ['recomecar', 404]].map(([id, y]) => ({ id, x: 40, y, w: 280, h: 42 }));
+const BOTOES_FIM = [['semfim', 430], ['nova', 482]].map(([id, y]) => ({ id, x: 40, y, w: 280, h: 42 }));
+/** O botão de tela tocado neste passo: o id, 'fora' para um toque fora deles, ou ''. */
+function toqueEm(lista) {
+  for (const c of cliques) { const b = lista.find(b => dentroDe(b, c.x, c.y)); if (b) return b.id; }
+  return cliques.length ? 'fora' : '';
+}
+function botaoTela(b, txt, destaque) {
+  const hov = mouse.dentro && dentroDe(b, mouse.x, mouse.y);
+  caixa(b.x, b.y, b.w, b.h, destaque ? hexa('ouro', 0) : UI.fundo, destaque || hov ? UI.ouro : UI.borda);
+  escrever(txt, b.x + b.w / 2, b.y + 14, UI.texto, { alinhar: 'c', escala: 2 });
+}
+function desenharTitulo() {
+  clear('#0c0a10');
+  const t = clock.now();
+  ctx.save(); ctx.beginPath(); ctx.rect(BX, BY, COLS * TAM, LINHAS * TAM); ctx.clip(); ctx.translate(OX, OY);
+  ctx.drawImage(FUNDO, 0, 0);
+  desenharPortal(t, 6);
+  const enfeite = [['arqueiros', '2', 2, 6], ['catapulta', '1', 7, 4], ['gelo', '3a', 8, 8], ['guarda', '2', 3, 9]];
+  for (const [tipo, v, c, l] of enfeite) ctx.drawImage(ARTE.torres[tipo][v].n, cxPx(c), cyPx(l) + TAM - 48);
+  ctx.drawImage(ARTE.andaime, cxPx(5), cyPx(7) + TAM - 48);
+  ctx.drawImage(ARTE.mestre.martelo[Math.floor(t * 3.3) % 2].n, cxPx(4.72) - 16, cyPx(7.72) + 6 - 28);
+  for (const [gy, q] of [[1.6, 0], [2.7, 2]]) ctx.drawImage(ARTE.inimigos.goblin.anda[(Math.floor(t * 5) + q) % 4].n, cxPx(5.5) - 16, cyPx(gy) + 6 - 28);
+  ctx.restore();
+  telaEscura(0.5);
+  escrever('PEDRA E FLECHA', W / 2, 46, UI.ouro, { alinhar: 'c', escala: 3 });
+  escrever('Erga o labirinto.', W / 2, 84, UI.texto, { alinhar: 'c', escala: 2 });
+  escrever('Segure o portão.', W / 2, 106, UI.texto, { alinhar: 'c', escala: 2 });
+  const bx = 14, by = 142, bw = 332, bh = 34 + CONTROLS.length * 13;
+  caixa(bx, by, bw, bh, UI.fundo, UI.borda);
+  escrever('Como jogar', bx + 10, by + 8, UI.ouro, { escala: 2 });
+  CONTROLS.forEach((c, i) => escrever(c, bx + 10, by + 30 + i * 13, UI.texto));
+  const hy = by + bh + 10;
+  caixa(bx, hy, bw, 70, UI.fundo2, UI.borda);
+  blocos([
+    ['Cada torre é parede e arma: a trilha dos inimigos desvia dela e nunca pode ser fechada. O mestre de obras anda até cada obra.', UI.texto],
+    ['Os orcs derrubam a parede que os faz dar a volta. Feche a brecha!', UI.fraco],
+  ], bx + 10, hy + 8, bw - 20, hy + 68);
+  if (Math.floor(t * 2) % 2 === 0) escrever(ehToque() ? 'Toque para começar' : 'Clique ou Enter', W / 2, 470, UI.ouro, { alinhar: 'c', escala: 2 });
+  const rec = lerRecorde();
+  escrever(rec ? `Recorde: onda ${rec}` : '10 ondas, um chefe e depois o modo sem fim', W / 2, 500, UI.fraco, { alinhar: 'c' });
+}
+function desenharFimDeJogo(titulo3, corTitulo, linhas) {
+  desenharJogo();
+  telaEscura(0.76);
+  escrever(titulo3, W / 2, 150, corTitulo, { alinhar: 'c', escala: 3 });
+  let y = 196;
+  for (const [txt, cor] of linhas) for (const l of quebrarTexto(txt, W - 40)) { escrever(l, W / 2, y, cor, { alinhar: 'c' }); y += 14; }
+}
+function linhaStats() {
+  const st = state.stats;
+  return `Abates: ${st.abates} · torres erguidas: ${st.erguidas} · derrubadas: ${st.derrubadas}`;
+}
+function desenharFiguras() {
+  ctx.fillStyle = hexa('grama', 1); ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(20, 30, 18, 0.35)';
+  for (let y = 0; y <= H; y += TAM) for (let x = 0; x <= W; x += TAM) { ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3); }
+  escrever('Figuras de Pedra e Flecha', W / 2, 4, UI.ouro, { alinhar: 'c' });
+  const q = Math.floor(state.t * 4) % 4;
+  const figuras = [['goblin', 'teimoso'], ['lobo', 'rápido'], ['orc', 'quebra paredes'], ['esqueleto', 'escudo'],
+    ['morcego', 'voa'], ['xama', 'cura'], ['ogro', 'chefe'], ['mestre', 'você']];
+  figuras.forEach(([tipo, traco], i) => {
+    const cx = 45 + (i % 4) * 90, base = 62 + Math.floor(i / 4) * 80;
+    let nome;
+    if (tipo === 'mestre') { ctx.drawImage(ARTE.mestre.anda[q].n, cx - 16, base - 28); nome = 'Mestre de obras'; }
+    else {
+      const A = ARTE.inimigos[tipo], img = A.anda[q].n;
+      if (tipo === 'morcego') ctx.drawImage(img, cx - 16, base - 30);
+      else ctx.drawImage(img, cx - A.w / 2, base - (A.h - 4));
+      nome = TABELAS.INIMIGOS[tipo].nome;
+    }
+    escrever(nome, cx, base + 4, UI.texto, { alinhar: 'c' });
+    escrever(traco, cx, base + 15, UI.fraco, { alinhar: 'c' });
+  });
+  ORDEM_TORRES.forEach((tipo, i) => {
+    const x0 = 4 + (i % 2) * 180, y0 = 200 + Math.floor(i / 2) * 106, T = TABELAS.TORRES[tipo];
+    escrever(T.nome, x0 + 86, y0, UI.ouro, { alinhar: 'c' });
+    ['1', '2', '3a', '3b'].forEach((v, j) => {
+      const x = x0 + j * 44;
+      ctx.drawImage(ARTE.torres[tipo][v].n, x, y0 + 10);
+      const rot = v === '1' ? 'Nível 1' : v === '2' ? 'Nível 2' : T.ramos[v === '3a' ? 0 : 1].nome;
+      // os rótulos se alternam em duas alturas, para os nomes longos não se encostarem
+      quebrarTexto(rot, 43).forEach((l, k) => escrever(l, x + 16, y0 + 60 + (j % 2) * 20 + k * 10, UI.texto, { alinhar: 'c' }));
+    });
+  });
+  const y = 592;
+  ctx.drawImage(ARTE.andaime, 26 - 16, y - 48);
+  ctx.drawImage(ARTE.ruinas.arqueiros, 76 - 16, y - 40);
+  ctx.drawImage(ARTE.mestre.martelo[Math.floor(state.t * 3.3) % 2].n, 126 - 16, y - 30);
+  ctx.drawImage(ARTE.portal, 184 - 24, y - 32);
+  ctx.drawImage(ARTE.redemoinhoAceso[Math.floor(state.t * 6) % 4], 184 - 24, y - 32);
+  ARTE.runas.forEach(([rx, ry], i) => {
+    ctx.fillStyle = hexa('ouro', 4);
+    for (const [px, py] of RUNA_PONTOS[i]) ctx.fillRect(184 - 24 + rx + px, y - 32 + ry + py, 1, 1);
+  });
+  ctx.drawImage(ARTE.muralha, 5 * TAM - 16, 0, 64, 32, 262 - 32, y - 32, 64, 32);
+  ctx.drawImage(ARTE.inimigos.orc.ataca[0].n, 330 - 16, y - 30);
+  [['Andaime', 26], ['Ruína', 76], ['Martelo', 126], ['Portal', 184], ['Muralha e portão', 262], ['Orc batendo', 330]]
+    .forEach(([nome, cx]) => quebrarTexto(nome, 54).forEach((l, k) => escrever(l, cx, y + 4 + k * 10, UI.texto, { alinhar: 'c' })));
+}
+
+// ---- Scenes: keep only the day-one screens the brief calls for ----------------------------
+// title: always. pause: real-time games. over: hard failure. results: a game with an end.
+// figures: every enemy kind and unit side by side, for the outline check (?scene=figures).
+// The checks look for play by name.
+let scene, state, telaT = 0;
+function irPara(nome) { scene = nome; telaT = 0; }
+function reset() {
+  seed = Number(params.get('seed')) || CONFIG.seed;
+  // state.gained: what this run gained or learned, the high the ending shows.
+  state = novoJogo();
+  iniciarPartida();
+}
+const scenes = {
+  figures: {
+    update(dt) { state.t += dt; },
+    draw() { desenharFiguras(); },
+  },
+  title: {
+    update() { if (pressed('Enter') || pressed('Space') || cliques.length) { reset(); irPara('play'); } },
+    draw() { desenharTitulo(); },
+  },
+  play: {
+    update(dt) {
+      if (state.pedirPausa) { state.pedirPausa = false; irPara('pause'); return; }
+      if (pressed('KeyP') || (pressed('Escape') && !state.sel && !state.mira)) { irPara('pause'); return; }
+      atualizarJogo(dt);
+      if (state.fim === 'derrota') irPara('over');
+      else if (state.fim === 'vitoria') irPara('results');
+    },
+    draw() { desenharJogo(); },
+  },
+  pause: {
+    update() {
+      const b = toqueEm(BOTOES_PAUSA);
+      if (b === 'som') { setMuted(!muted); tocar('clique'); return; }
+      if (b === 'recomecar') { reset(); irPara('play'); return; }
+      if (b === 'voltar' || b === 'fora' || pressed('KeyP') || pressed('Escape') || pressed('Enter')) irPara('play');
+    },
+    draw() {
+      desenharJogo();
+      telaEscura(0.66);
+      escrever('PAUSA', W / 2, 120, UI.ouro, { alinhar: 'c', escala: 3 });
+      escrever(`Onda ${state.onda} · ${state.vidas} vidas · ${Math.floor(state.ouro)} de ouro`, W / 2, 162, UI.texto, { alinhar: 'c' });
+      botaoTela(BOTOES_PAUSA[0], 'Continuar', true);
+      botaoTela(BOTOES_PAUSA[1], muted ? 'Som: desligado' : 'Som: ligado');
+      botaoTela(BOTOES_PAUSA[2], 'Recomeçar da onda 1');
+      CONTROLS.forEach((c, i) => escrever(c, W / 2, 470 + i * 13, UI.fraco, { alinhar: 'c' }));
+    },
+  },
+  over: {
+    update(dt) {
+      telaT += dt;
+      if (telaT > 0.6 && (pressed('KeyR') || pressed('Enter') || cliques.length)) { reset(); irPara('play'); }
+    },
+    draw() {
+      desenharFimDeJogo('O PORTÃO CAIU', UI.ruim, [
+        [state.gained || 'As vidas acabaram.', UI.texto],
+        [linhaStats(), UI.fraco],
+        [state.recorde ? `Recorde: onda ${state.recorde}` : '', UI.fraco],
+      ]);
+      if (telaT > 0.6 && Math.floor(clock.now() * 2) % 2 === 0) escrever(ehToque() ? 'Toque para jogar de novo' : 'Clique, R ou Enter: de novo', W / 2, 440, UI.ouro, { alinhar: 'c', escala: 2 });
+    },
+  },
+  results: {
+    update(dt) {
+      telaT += dt;
+      if (telaT < 0.6) return;
+      const b = toqueEm(BOTOES_FIM);
+      if (pressed('KeyR') || b === 'nova') { reset(); irPara('play'); }
+      else if (pressed('Enter') || pressed('Space') || b === 'semfim') { state.fim = ''; state.semFim = true; irPara('play'); }
+    },
+    draw() {
+      desenharFimDeJogo('VITÓRIA!', UI.ouro, [
+        [state.gained || `Placar: ${state.score}`, UI.texto],
+        [linhaStats(), UI.fraco],
+        [`Vidas que sobraram: ${state.vidas} · ouro: ${Math.floor(state.ouro)}`, UI.fraco],
+      ]);
+      if (telaT > 0.6) {
+        botaoTela(BOTOES_FIM[0], 'Seguir sem fim', true);
+        botaoTela(BOTOES_FIM[1], 'Nova partida');
+      }
+    },
+  },
+};
+
+// ---- Loop: fixed step, frame time clamped ---------------------------------------------
+function step() {
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  scenes[scene].update(STEP); hit.clear(); cliques.length = 0;
+}
+let last, acc = 0, ALPHA = 1; // ALPHA: how far the frame is between the last two steps
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now; // a stall never fast-forwards the game
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP; // draw between steps, so the view never judders
+  drawFrame();
+}
+function drawFrame() { scenes[scene].draw(); }
+function frame() { tick(); requestAnimationFrame(frame); }
+// A headless browser on a time budget runs timers but almost no animation frames: a timer
+// ticks when no frame has come for 100 ms on a visible page; a hidden tab stays paused.
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+// ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; }, // the loop steps; a check empties it
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+reset();
+scene = params.get('scene') || 'title';
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>
+

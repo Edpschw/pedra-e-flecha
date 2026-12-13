@@ -32,7 +32,7 @@
 <script src="fonte.js?v=1"></script>
 <script src="arte.js?v=1"></script>
 <script src="som.js?v=1"></script>
-<script src="jogo.js?v=1"></script>
+<script src="jogo.js?v=2"></script>
 <script>
 'use strict';
 // A tela do Pedra e Flecha, em pé, para o celular. As regras ficam em jogo.js, a arte em arte.js,
@@ -357,15 +357,23 @@ function desenharCampo(cur) {
   ctx.translate(OX + ox, OY + oy); // daqui em diante, as coordenadas do campo de arte.js
   ctx.drawImage(FUNDO, 0, 0);
   desenharPortal(s.t, s.runas);
+  desenharManchas();
   desenharChao(cur);
   desenharCoisas(cur);
+  desenharNuvens(s.t);
   desenharTiros();
   desenharVoadores();
   desenharEfeitos();
+  desenharLuzes(s.t, s.fase === 'onda');
+  desenharVagalumes(s.t);
+  ctx.drawImage(LUZ.vinheta, CAMPO_X, CAMPO_Y);
+  if (s.dorT > 0) { ctx.globalAlpha = Math.min(1, s.dorT / 0.6); ctx.drawImage(LUZ.dor, CAMPO_X, CAMPO_Y); ctx.globalAlpha = 1; }
   desenharMarcas(cur);
+  desenharNumeros();
   desenharAvisos();
   desenharChefe();
   desenharFaixa();
+  desenharVencida();
   ctx.restore();
 }
 function desenharPortal(t, runas) {
@@ -463,7 +471,8 @@ function desenharTorre(t) {
     barra(x + 6, base + 6, 20, p, hexa('ouro', 2));
     return;
   }
-  ctx.drawImage(t.flash > 0 ? spr.b : spr.n, x, base);
+  const coice = t.tiroT > 0.07 ? 1 : 0; // a torre afunda 1 pixel quando dispara
+  ctx.drawImage(t.flash > 0 ? spr.b : spr.n, x, base + coice);
   if (t.curando > 0) { // o santuário cura: cruzinhas verdes subindo
     const k = (state.t * 1.5 + t.id * 0.37) % 1;
     ctx.fillStyle = hexa('gob', 3);
@@ -493,9 +502,12 @@ function desenharInimigo(e) {
   const A = ARTE.inimigos[e.tipo], def = TABELAS.INIMIGOS[e.tipo];
   const px = Math.round(cxPx(e.x)), py = Math.round(cyPx(e.y));
   const set = e.atacando ? (e.golpeT > def.golpe_recarga - 0.25 ? A.ataca[0] : A.anda[0]) : A.anda[Math.floor(e.anda * 5) % 4];
-  const esq = e.lado < 0, topo = py + 6 - (A.h - 4), x0 = px - A.w / 2;
-  sombraChao(px, py + 6, A.w === 48 ? 12 : 7);
+  const esq = e.lado < 0, topo = py + 6 - (A.h - 4), x0 = px - A.w / 2 + (e.flash > 0 ? (e.id % 2 ? 1 : -1) : 0);
+  const surge = Math.max(0, Math.min(1, (e.y - 0.5) / 0.6)); // sai do portal aos poucos
+  sombraChao(px, py + 6, A.w === 48 ? 12 : 7, 0.32 * surge);
+  if (surge < 1) ctx.globalAlpha = 0.25 + 0.75 * surge;
   ctx.drawImage(e.flash > 0 ? (esq ? set.be : set.b) : (esq ? set.e : set.n), x0, topo);
+  ctx.globalAlpha = 1;
   if (e.lentoT > 0 && e.flash <= 0) { ctx.globalAlpha = 0.45; ctx.drawImage(esq ? set.ge : set.g, x0, topo); ctx.globalAlpha = 1; }
 }
 function desenharVoadores() {
@@ -524,14 +536,21 @@ function desenharTiros() {
     const x = cxPx(p.x), y = cyPx(p.y);
     if (p.k === 'pedra') {
       const k = Math.min(1, p.t / p.dur), alt = 88 * k * (1 - k);
-      sombraChao(x, y + 4, 2, 0.25);
+      sombraChao(x, y + 4, 2 + Math.round(2 * k), 0.25);
       const sx = Math.round(x) - 2, sy = Math.round(y - alt) - 2;
+      if (p.fogo) for (let i = 1; i <= 4; i++) { // fagulhas atrás do piche
+        const kk = Math.max(0, k - i * 0.035), ax = cxPx(p.x0 + (p.x1 - p.x0) * kk), ay = cyPx(p.y0 + (p.y1 - p.y0) * kk) - 88 * kk * (1 - kk);
+        pontoPx(ax + (hash2(i, Math.floor(state.t * 20), 61) - 0.5) * 3, ay, i < 3 ? hexa('laranja', 3) : hexa('verm', 2));
+      }
       ctx.fillStyle = UI.escuro; ctx.fillRect(sx - 1, sy, 6, 4); ctx.fillRect(sx, sy - 1, 4, 6);
       ctx.fillStyle = p.fogo ? hexa('terra', 1) : hexa('pedra', 2); ctx.fillRect(sx, sy, 4, 4);
       ctx.fillStyle = p.fogo ? hexa('laranja', 3) : hexa('pedra', 3); ctx.fillRect(sx, sy, 2, 2);
       continue;
     }
     const dx = Math.cos(p.ang), dy = Math.sin(p.ang);
+    if (p.k === 'flecha' || p.k === 'virote') { // o rastro de ar atrás da ponta
+      ctx.globalAlpha = 0.35; linhaPx(x - dx * 16, y - dy * 16, x - dx * 7, y - dy * 7, hexa('osso', 4)); ctx.globalAlpha = 1;
+    }
     if (p.k === 'flecha') {
       linhaPx(x - dx * 6, y - dy * 6, x, y, hexa('terra', 3));
       pontoPx(x - dx * 6, y - dy * 6, hexa('verm', 3)); pontoPx(x, y, hexa('osso', 3));
@@ -612,6 +631,39 @@ function desenharEfeitos() {
         }
         break;
       case 'corte': ctx.globalAlpha = 1 - k; linhaPx(x - 4, y - 3, x + 4, y + 3, hexa('osso', 3)); ctx.globalAlpha = 1; break;
+      case 'alma': { // um fiapo claro que sobe e some
+        ctx.globalAlpha = (1 - k) * 0.85;
+        const ax = Math.round(x + Math.sin(k * 9 + e.s * 6) * 2), ay = Math.round(y - (e.voa ? 20 : 10) - k * 16);
+        ctx.fillStyle = '#e8f0ff'; ctx.fillRect(ax - 1, ay, 3, 2); ctx.fillRect(ax, ay - 1, 1, 1);
+        ctx.fillStyle = '#9fb4e0'; ctx.fillRect(ax, ay + 2, 1, 2); ctx.fillRect(ax - 1 + Math.round(Math.sin(k * 12)), ay + 4, 1, 1);
+        ctx.globalAlpha = 1; break;
+      }
+      case 'surge':
+        ctx.globalAlpha = 1 - k; anelPx(x, y + 4, 4 + 14 * k, hexa('roxo', 4), 3); ctx.globalAlpha = 1;
+        break;
+      case 'impacto':
+        for (let i = 0; i < 12; i++) {
+          const a = (0.05 + i / 12 * 0.9 + e.s * 0.05) * Math.PI, v = 8 + (i % 4) * 4;
+          pontoPx(x + Math.cos(a) * v * k * 1.4, y - Math.sin(a) * v * k + 18 * k * k, i % 2 ? hexa('verm', 3) : hexa('laranja', 3));
+        }
+        break;
+      case 'pilar': { // a obra pronta: uma coluna de luz e brilhos subindo
+        const h = 44, a = k < 0.2 ? k / 0.2 : (1 - k) / 0.8;
+        ctx.globalAlpha = a * 0.5; ctx.fillStyle = e.ouro ? hexa('ouro', 4) : '#fff6dc';
+        ctx.fillRect(Math.round(x) - 5, Math.round(y) - h, 10, h);
+        ctx.globalAlpha = a * 0.8; ctx.fillRect(Math.round(x) - 2, Math.round(y) - h, 4, h);
+        ctx.globalAlpha = 1;
+        for (let i = 0; i < 6; i++) {
+          const sx = x + Math.cos(i * 2.1 + e.s * 6) * (6 + i), sy = y - 8 - ((k * 1.3 + i * 0.17) % 1) * 40;
+          if (Math.floor(state.t * 12 + i) % 3) estrelinha(sx, sy, e.ouro ? hexa('ouro', 4) : '#ffffff');
+        }
+        break;
+      }
+      case 'estrela': {
+        const sy = y - k * 18;
+        if (k < 0.85 || Math.floor(state.t * 16) % 2) estrelinha(x, sy, Math.floor(e.s * 3) ? hexa('ouro', 4) : '#ffffff');
+        break;
+      }
       case 'quebra':
         for (let i = 0; i < 10; i++) {
           const a = (i / 10 + e.s) * Math.PI * 2, v = 6 + (i % 3) * 3;
@@ -622,6 +674,164 @@ function desenharEfeitos() {
     }
   }
 }
+// ---- Luz e ambiente (só aparência: lê o estado e o relógio, nunca o sorteio do jogo) ------------------------
+function estrelinha(x, y, cor) {
+  x = Math.round(x); y = Math.round(y);
+  ctx.fillStyle = cor; ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3);
+}
+function telaNova(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+/** Os halos de luz, a vinheta e as sombras de nuvem, desenhados uma vez e reaproveitados. */
+const LUZ = (() => {
+  const L = { halos: {} };
+  const w = COLS * TAM, h = LINHAS * TAM;
+  L.vinheta = telaNova(w, h);
+  let c = L.vinheta.getContext('2d'), g = c.createRadialGradient(w / 2, h * 0.48, h * 0.32, w / 2, h * 0.48, h * 0.72);
+  g.addColorStop(0, 'rgba(12, 8, 22, 0)'); g.addColorStop(1, 'rgba(12, 8, 22, 0.5)');
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+  L.dor = telaNova(w, h);
+  c = L.dor.getContext('2d'); g = c.createRadialGradient(w / 2, h * 0.6, h * 0.25, w / 2, h * 0.6, h * 0.75);
+  g.addColorStop(0, 'rgba(200, 30, 30, 0)'); g.addColorStop(1, 'rgba(200, 30, 30, 0.55)');
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+  L.nuvens = [0, 1, 2].map(i => {
+    const nw = 150 + i * 30, nh = 70 + i * 10, n = telaNova(nw, nh), cc = n.getContext('2d');
+    for (let j = 0; j < 7; j++) {
+      const bx = nw * (0.2 + 0.6 * hash2(i, j, 71)), by = nh * (0.35 + 0.3 * hash2(i, j, 72)), r = nh * (0.25 + 0.2 * hash2(i, j, 73));
+      const gg = cc.createRadialGradient(bx, by, 0, bx, by, r);
+      gg.addColorStop(0, 'rgba(10, 14, 30, 0.07)'); gg.addColorStop(1, 'rgba(10, 14, 30, 0)');
+      cc.fillStyle = gg; cc.fillRect(0, 0, nw, nh);
+    }
+    return n;
+  });
+  return L;
+})();
+/** Um halo redondo de luz, guardado por cor e raio; a cor é 'r, g, b'. */
+function halo(x, y, r, cor, a) {
+  if (a <= 0) return;
+  r = Math.max(2, Math.round(r));
+  const chave = cor + '|' + r;
+  let c = LUZ.halos[chave];
+  if (!c) {
+    c = LUZ.halos[chave] = telaNova(r * 2, r * 2);
+    const cc = c.getContext('2d'), g = cc.createRadialGradient(r, r, 0, r, r, r);
+    g.addColorStop(0, `rgba(${cor}, 1)`); g.addColorStop(0.35, `rgba(${cor}, 0.45)`); g.addColorStop(1, `rgba(${cor}, 0)`);
+    cc.fillStyle = g; cc.fillRect(0, 0, r * 2, r * 2);
+  }
+  ctx.globalAlpha = Math.min(1, a);
+  ctx.drawImage(c, Math.round(x - r), Math.round(y - r));
+}
+const LUZ_TORRE = { gelo: ['150, 210, 255', 14], raio: ['255, 220, 120', 13], santuario: ['255, 214, 120', 13], catapulta: ['255, 150, 70', 0] };
+const COR_TIRO = { arqueiros: '255, 236, 190', catapulta: '255, 190, 120', gelo: '170, 225, 255', raio: '255, 236, 150', guarda: '255, 220, 190' };
+/** A luz do campo, somada por cima: portal, tochas do portão, cristais, fogo, tiros mágicos e clarões. */
+function desenharLuzes(t, emOnda, soAmbiente) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const px = CAMPO_X + 5.5 * TAM, py = CAMPO_Y + 17;
+  halo(px, py, 46, '150, 90, 220', (emOnda ? 0.5 : 0.32) + 0.08 * Math.sin(t * 3));
+  halo(px, py, 18, '220, 180, 255', 0.25 + 0.1 * Math.sin(t * 5));
+  const gy = CAMPO_Y + 11 * TAM + 4;
+  for (const [tx, k] of [[CAMPO_X + 5 * TAM - 8, 0], [CAMPO_X + 6 * TAM + 8, 1]]) {
+    const tremula = 0.3 + 0.1 * Math.sin(t * 11 + k * 2) + 0.06 * Math.sin(t * 23 + k);
+    halo(tx, gy, 26, '255, 160, 70', tremula);
+  }
+  if (soAmbiente) { ctx.restore(); return; }
+  for (const tw of state.torres) {
+    if (tw.estado !== 'pronta') continue;
+    const x = cxPx(tw.cx) + 16, topo = cyPx(tw.cy) + TAM - 48;
+    const l = LUZ_TORRE[tw.tipo];
+    if (l && l[1]) halo(x, topo + 16, l[1] + tw.nivel * 2, l[0], 0.22 + 0.08 * Math.sin(t * 3 + tw.id));
+    if (tw.tiroT > 0) halo(x, topo + 12, 12, COR_TIRO[tw.tipo] || '255, 240, 200', tw.tiroT / 0.14 * 0.55);
+  }
+  for (const f of state.fogos) halo(cxPx(f.x), cyPx(f.y), f.r * TAM * 1.3, '255, 120, 40', 0.4 * (1 - f.t / f.dur) + 0.06 * Math.sin(t * 17 + f.x));
+  for (const p of state.tiros) {
+    const x = cxPx(p.x), y = cyPx(p.y);
+    if (p.k === 'gelo' || p.k === 'lanca') halo(x, y, 8, '150, 210, 255', 0.5);
+    else if (p.k === 'pedra' && p.fogo) { const k = Math.min(1, p.t / p.dur); halo(x, y - 88 * k * (1 - k), 9, '255, 140, 50', 0.55); }
+  }
+  for (const e of state.efeitos) {
+    const k = e.t / e.dur, x = cxPx(e.x), y = cyPx(e.y);
+    if (e.k === 'raio') { for (const [cx, cy] of e.pts) halo(cxPx(cx), cyPx(cy), e.forte ? 16 : 12, e.forte ? '255, 220, 120' : '170, 220, 255', 0.7 * (1 - k)); }
+    else if (e.k === 'surge') halo(x, y + 4, 22, '190, 120, 255', 0.6 * (1 - k));
+    else if (e.k === 'pilar') halo(x, y - 14, 30, e.ouro ? '255, 210, 110' : '255, 246, 220', 0.5 * (1 - k));
+    else if (e.k === 'impacto') halo(x, y, 26, '255, 70, 50', 0.6 * (1 - k));
+    else if (e.k === 'anel') halo(x, y, e.r * TAM * (0.35 + 0.65 * k), '200, 220, 255', 0.18 * (1 - k));
+    else if (e.k === 'morte') halo(x, y - (e.voa ? 16 : 8), e.chefe ? 30 : 12, '255, 240, 220', 0.35 * (1 - k));
+  }
+  ctx.restore();
+}
+/** Sombras de nuvem que atravessam o campo devagar. */
+function desenharNuvens(t) {
+  const w = COLS * TAM, h = LINHAS * TAM;
+  LUZ.nuvens.forEach((n, i) => {
+    const vel = 4 + i * 1.5, span = w + n.width;
+    const x = CAMPO_X - n.width + ((t * vel + i * 170) % span), y = CAMPO_Y + ((i * 137 + 40) % (h - n.height));
+    ctx.drawImage(n, Math.round(x), Math.round(y));
+  });
+}
+/** Pólen e vaga-lumes no ar: pontos que derivam e piscam. */
+function desenharVagalumes(t) {
+  const w = COLS * TAM, h = (LINHAS - 1) * TAM;
+  ctx.save();
+  for (let i = 0; i < 16; i++) {
+    const bx = hash2(i, 1, 81) * w, by = hash2(i, 2, 82) * h, v = 3 + hash2(i, 3, 83) * 5;
+    const x = CAMPO_X + ((bx + t * v + Math.sin(t * 0.7 + i) * 10) % w + w) % w;
+    const y = CAMPO_Y + 24 + ((by - t * v * 0.6 + Math.cos(t * 0.9 + i * 2) * 6) % (h - 24) + (h - 24)) % (h - 24);
+    const brilha = 0.5 + 0.5 * Math.sin(t * (1.5 + hash2(i, 4, 84) * 2) + i * 3);
+    if (brilha < 0.15) continue;
+    ctx.globalCompositeOperation = 'lighter';
+    halo(x, y, 4, '230, 240, 150', brilha * 0.5);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = brilha;
+    pontoPx(x, y, '#f4f8c8');
+  }
+  ctx.restore();
+}
+/** As marcas no chão onde um inimigo caiu, que somem devagar. */
+function desenharManchas() {
+  for (const e of state.efeitos) {
+    if (e.k !== 'mancha') continue;
+    const k = e.t / e.dur, x = Math.round(cxPx(e.x)), y = Math.round(cyPx(e.y)) + 5, r = e.chefe ? 12 : 6;
+    ctx.globalAlpha = (k > 0.6 ? (1 - k) / 0.4 : 1) * 0.5;
+    ctx.fillStyle = '#2a2018';
+    ctx.fillRect(x - r + 1, y - 1, r * 2 - 2, 3); ctx.fillRect(x - r, y, r * 2, 1);
+    ctx.fillStyle = '#4a3a2a';
+    for (let i = 0; i < 4; i++) ctx.fillRect(x - r + Math.floor(hash2(i, e.s * 1000, 91) * r * 2), y - 2 + Math.floor(hash2(i, e.s * 1000, 92) * 4), 1, 1);
+    ctx.globalAlpha = 1;
+  }
+}
+/** Números de dano e o ouro de cada abate, subindo do inimigo. */
+function desenharNumeros() {
+  for (const e of state.efeitos) {
+    if (e.k !== 'dano' && e.k !== 'ganho') continue;
+    const k = e.t / e.dur, x = cxPx(e.x), base = cyPx(e.y) - (e.voa ? 34 : 22);
+    ctx.globalAlpha = k > 0.6 ? (1 - k) / 0.4 : 1;
+    if (e.k === 'dano') {
+      const v = Math.round(e.v);
+      if (v >= 1) {
+        const forte = v >= 25, sobe = k < 0.15 ? k / 0.15 * 6 : 6 + (k - 0.15) * 8;
+        escrever(String(v), x + (e.s - 0.5) * 10, base - sobe, forte ? UI.ouro : '#ffffff', { alinhar: 'c', escala: forte && k < 0.25 ? 2 : 1 });
+      }
+    } else escrever('+' + e.v, x, base - 4 - k * 16, UI.ouro, { alinhar: 'c' });
+    ctx.globalAlpha = 1;
+  }
+}
+/** A faixa dourada quando uma onda é vencida. */
+function desenharVencida() {
+  const v = state.vencida;
+  if (!v) return;
+  const k = v.t, entra = Math.min(1, k / 0.25), sai = k > 2 ? Math.max(0, 1 - (k - 2) / 0.4) : 1;
+  const cx = CAMPO_X + COLS * TAM / 2, y = 150, w = COLS * TAM, x = CAMPO_X + Math.round((1 - entra) * -w);
+  ctx.globalAlpha = sai;
+  ctx.fillStyle = 'rgba(20, 15, 28, 0.85)'; ctx.fillRect(x, y - 10, w, 44);
+  ctx.fillStyle = hexa('ouro', 2); ctx.fillRect(x, y - 10, w, 1); ctx.fillRect(x, y + 33, w, 1);
+  ctx.fillStyle = hexa('ouro', 0); ctx.fillRect(x, y - 9, w, 1); ctx.fillRect(x, y + 32, w, 1);
+  if (entra >= 1) {
+    escrever(`ONDA ${v.n} VENCIDA`, cx, y - 2, UI.ouro, { alinhar: 'c', escala: 2 });
+    escrever(`+${v.b} de ouro`, cx, y + 20, UI.texto, { alinhar: 'c' });
+    for (const lado of [-1, 1]) estrelinha(cx + lado * (larguraTexto(`ONDA ${v.n} VENCIDA`) + 10), y + 6, Math.floor(state.t * 6) % 2 ? hexa('ouro', 4) : '#ffffff');
+  }
+  ctx.globalAlpha = 1;
+}
+
 // Barras de vida, alertas e o preço sob o ponteiro: por cima de tudo no campo.
 function desenharMarcas(cur) {
   const s = state, piscar = Math.floor(s.t * 4) % 2 === 0;
@@ -679,11 +889,22 @@ function desenharChefe() {
 function desenharFaixa() {
   const s = state;
   if (s.fase !== 'onda' || s.agendaT > 1.6) return;
+  if (s.vencida) return;
   const txt = s.onda > ONDAS_CAMPANHA ? `ONDA ${s.onda}` : `ONDA ${s.onda} DE ${ONDAS_CAMPANHA}`;
-  const w = larguraTexto(txt) * 2 + 20, cx = CAMPO_X + COLS * TAM / 2, x = Math.round(cx - w / 2), y = 150;
-  ctx.fillStyle = 'rgba(20, 15, 28, 0.82)'; ctx.fillRect(x, y - 7, w, 28);
-  ctx.fillStyle = hexa('ouro', 1); ctx.fillRect(x, y - 7, w, 1); ctx.fillRect(x, y + 20, w, 1);
-  escrever(txt, cx, y, UI.ouro, { alinhar: 'c', escala: 2 });
+  const k = s.agendaT + 1, entra = Math.min(1, k / 0.25), sai = k > 2.2 ? Math.max(0, 1 - (k - 2.2) / 0.4) : 1;
+  const chefe = s.inimigos.some(e => TABELAS.INIMIGOS[e.tipo].chefe) || s.agenda.some(a => TABELAS.INIMIGOS[a.tipo].chefe);
+  const cx = CAMPO_X + COLS * TAM / 2, y = 150, w = COLS * TAM, x = CAMPO_X + Math.round((1 - entra) * w);
+  const cor = chefe ? UI.ruim : UI.ouro, borda = chefe ? hexa('verm', 2) : hexa('ouro', 2);
+  ctx.globalAlpha = sai;
+  ctx.fillStyle = chefe ? 'rgba(40, 10, 14, 0.88)' : 'rgba(20, 15, 28, 0.85)'; ctx.fillRect(x, y - 9, w, chefe ? 44 : 32);
+  ctx.fillStyle = borda; ctx.fillRect(x, y - 9, w, 1); ctx.fillRect(x, y + (chefe ? 34 : 22), w, 1);
+  if (entra >= 1) {
+    escrever(txt, cx, y, cor, { alinhar: 'c', escala: 2 });
+    if (chefe) escrever('O Ogro Rei vem aí!', cx, y + 22, UI.texto, { alinhar: 'c' });
+    const lw = larguraTexto(txt) + 14;
+    for (const lado of [-1, 1]) { ctx.fillStyle = borda; ctx.fillRect(cx + lado * lw - 2, y + 6, 5, 1); ctx.fillRect(cx + lado * lw, y + 4, 1, 5); }
+  }
+  ctx.globalAlpha = 1;
 }
 
 // ---- O painel (coordenadas da tela) -------------------------------------------------------------------
@@ -725,6 +946,9 @@ function desenharTopo(bs, hover) {
   escrever(s.semFim || nOnda > ONDAS_CAMPANHA ? `Onda ${nOnda}` : `Onda ${nOnda}/${ONDAS_CAMPANHA}`, 17, 8, UI.texto, { escala: 2 });
   ic('coracao', 142, 11);
   escrever(String(s.vidas), 155, 8, s.vidas <= 5 ? UI.ruim : UI.texto, { escala: 2 });
+  if (s.efeitos.some(e => e.k === 'moeda' && e.t / e.dur > 0.8)) { // o ouro chegando acende o contador
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; halo(OURO_HUD.x, OURO_HUD.y, 12, '255, 210, 90', 0.7); ctx.restore();
+  }
   ic('moeda0', OURO_HUD.x - 3, OURO_HUD.y - 3);
   escrever(String(Math.floor(s.ouro)), 214, 8, UI.ouro, { escala: 2 });
   for (const b of bs) {
@@ -950,6 +1174,10 @@ function desenharTitulo() {
   ctx.drawImage(ARTE.andaime, cxPx(5), cyPx(7) + TAM - 48);
   ctx.drawImage(ARTE.mestre.martelo[Math.floor(t * 3.3) % 2].n, cxPx(4.72) - 16, cyPx(7.72) + 6 - 28);
   for (const [gy, q] of [[1.6, 0], [2.7, 2]]) ctx.drawImage(ARTE.inimigos.goblin.anda[(Math.floor(t * 5) + q) % 4].n, cxPx(5.5) - 16, cyPx(gy) + 6 - 28);
+  desenharNuvens(t);
+  desenharLuzes(t, true, true);
+  desenharVagalumes(t);
+  ctx.drawImage(LUZ.vinheta, CAMPO_X, CAMPO_Y);
   ctx.restore();
   telaEscura(0.5);
   escrever('PEDRA E FLECHA', W / 2, 46, UI.ouro, { alinhar: 'c', escala: 3 });

@@ -58,6 +58,7 @@ function novoJogo() {
     mira: null, armado: '', // no toque: a casa mirada antes de erguer e o botão que espera o segundo toque
     ob: [], dist: [], distOrc: [], distOgro: [], trilha: [], caminho: 0, versao: 0,
     recusa: null, tremor: 0, mouseT: -99,
+    dorT: 0, vencida: null, // só aparência: o clarão vermelho do portão e a faixa de onda vencida
     idSeq: 1, recorde: lerRecorde(),
     stats: { abates: 0, erguidas: 0, derrubadas: 0 },
     primeiraTorre: false,
@@ -360,6 +361,7 @@ function concluirOrdem(o) {
     state.primeiraTorre = true;
   }
   t.mostrarAlcance = 1.6;
+  efeito('pilar', t.cx + 0.5, t.cy + 0.85, { dur: 0.9, ouro: o.tipo === 'evoluir' });
   for (let k = 0; k < 4; k++) efeito('poeira', t.cx + 0.2 + rv() * 0.6, t.cy + 0.85 + rv() * 0.15, { dur: 0.45 + rv() * 0.2 });
   state.tremor = Math.max(state.tremor, 0.08);
   tocar('erguer');
@@ -438,6 +440,7 @@ function criarInimigo(tipo, base) {
     e.x = base.x; e.y = base.y; e.espera = 0;
   }
   if (e.voa) e.y = 0.35;
+  if (!base) efeito('surge', 5.5, 0.6, { dur: 0.55 });
   state.inimigos.push(e);
   state.vistos[tipo] = true;
   if (def.chefe) { tocar('rugido', 0.5); aviso('O Ogro Rei chegou!', 5.5, 1.4, COR_AVISO.ruim); state.tremor = 0.4; }
@@ -455,7 +458,14 @@ function ferir(e, dano, op) {
   if (!op.magico && !op.perfura) d = Math.max(1, d - armaduraDe(e));
   e.vida -= d;
   if (!op.semBrilho) e.flash = 0.09;
+  numeroDano(e, d);
   if (e.vida <= 0) matar(e);
+}
+/** O número de dano que sobe do inimigo; golpes seguidos no mesmo alvo somam no mesmo número. */
+function numeroDano(e, d) {
+  const u = state.efeitos.find(f => f.k === 'dano' && f.alvo === e.id && f.t < 0.25);
+  if (u) { u.v += d; u.t = 0; u.x = e.x; u.y = e.y; }
+  else efeito('dano', e.x, e.y, { dur: 0.75, v: d, alvo: e.id, voa: e.voa });
 }
 function lentificar(e, f, tempo) {
   if (!f || e.morto) return;
@@ -474,6 +484,9 @@ function matar(e) {
   state.ouro += ouro; state.score += 1; state.stats.abates += 1;
   efeito('morte', e.x, e.y, { dur: 0.4, voa: e.voa, chefe: !!def.chefe });
   efeito('moeda', e.x, e.y - 0.3, { dur: 0.6 });
+  efeito('alma', e.x, e.y, { dur: 0.9, voa: e.voa });
+  efeito('ganho', e.x, e.y, { dur: 0.9, v: ouro, voa: e.voa });
+  if (!e.voa) efeito('mancha', e.x, e.y, { dur: 6, chefe: !!def.chefe });
   tocar('morte', 0.04); tocar('moeda', 0.07);
   if (def.chefe) { aviso('O Ogro Rei caiu! +' + ouro, e.x, e.y - 0.8, COR_AVISO.ouro); state.tremor = 0.5; tocar('quebra'); }
 }
@@ -483,6 +496,8 @@ function chegarAoCastelo(e) {
   const def = TABELAS.INIMIGOS[e.tipo];
   state.vidas = Math.max(0, state.vidas - def.vidas);
   state.tremor = Math.max(state.tremor, 0.25);
+  state.dorT = 0.6;
+  efeito('impacto', e.x, 10.9, { dur: 0.5 });
   aviso('-' + def.vidas + (def.vidas > 1 ? ' vidas' : ' vida'), 5.5, 10.5, COR_AVISO.ruim);
   tocar('vida', 0.12);
   events.push({ tipo: 'vida', resta: state.vidas });
@@ -743,7 +758,7 @@ function atualizarTorres(dt) {
     if (t.estado !== 'pronta' || t.tipo === 'santuario') continue;
     t.cd -= dt * (1 + t.pressa);
     if (t.cd > 0) continue;
-    t.cd = disparar(t) ? dadosTorre(t).recarga : 0;
+    if (disparar(t)) { t.cd = dadosTorre(t).recarga; t.tiroT = 0.14; } else t.cd = 0;
   }
 }
 
@@ -842,7 +857,8 @@ function chamarOnda(cedo) {
 function fimDaOnda() {
   const n = state.onda, b = Math.round(tune.bonus_onda + tune.bonus_onda_por_numero * n);
   state.ouro += b;
-  aviso('Onda ' + n + ' vencida! +' + b + ' de ouro', 5.5, 5.2, COR_AVISO.ouro);
+  state.vencida = { n, b, t: 0 }; // a faixa dourada de onda vencida
+  for (let k = 0; k < 10; k++) efeito('estrela', 1 + rv() * 9, 4.4 + rv() * 2, { dur: 0.9 + rv() * 0.6 });
   for (const t of state.torres) if (t.estado === 'pronta') t.vida = t.vidaMax;
   salvarRecorde(n);
   state.fase = 'preparo'; state.contagem = tune.pausa_entre_ondas;
@@ -879,7 +895,7 @@ function atualizarOnda(dt) {
 function efeito(k, x, y, extra) {
   const e = Object.assign({ k, x, y, t: 0, dur: 0.4, s: rv() }, extra);
   state.efeitos.push(e);
-  if (state.efeitos.length > 180) state.efeitos.shift();
+  if (state.efeitos.length > 260) state.efeitos.shift();
   return e;
 }
 function aviso(txt, x, y, cor) {
@@ -892,9 +908,12 @@ function atualizarEfeitos(dt) {
   for (const a of state.avisos) a.t += dt;
   state.avisos = state.avisos.filter(a => a.t < a.dur);
   if (state.tremor > 0) state.tremor = Math.max(0, state.tremor - dt);
+  if (state.dorT > 0) state.dorT = Math.max(0, state.dorT - dt);
+  if (state.vencida) { state.vencida.t += dt; if (state.vencida.t > 2.4) state.vencida = null; }
   if (state.recusa) { state.recusa.t -= dt; if (state.recusa.t <= 0) state.recusa = null; }
   for (const t of state.torres) {
     if (t.flash > 0) t.flash = Math.max(0, t.flash - dt);
+    if (t.tiroT > 0) t.tiroT = Math.max(0, t.tiroT - dt);
     if (t.mostrarAlcance > 0) t.mostrarAlcance = Math.max(0, t.mostrarAlcance - dt);
     if (t.atacadaT > 0) t.atacadaT = Math.max(0, t.atacadaT - dt);
     if (t.curando > 0) t.curando = Math.max(0, t.curando - dt);

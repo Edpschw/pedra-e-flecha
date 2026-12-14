@@ -45,7 +45,8 @@ let perfil = null;      // raça, experiência, atributos, ofício, classe, estr
 let perfilDemo = false; // um perfil de teste (?nivel= no endereço): nunca vai para o navegador
 function perfilNovo(raca) {
   return { v: 1, raca: TABELAS.HEROI.racas[raca] ? raca : 'humano', xp: 0, forca: 0, vigor: 0, agilidade: 0, engenho: 0,
-    construcao: '', guerra: '', estrelas: TABELAS.FASES.map(() => 0), recordes: TABELAS.FASES.map(() => 0) };
+    construcao: '', guerra: '', estrelas: TABELAS.FASES.map(() => 0), recordes: TABELAS.FASES.map(() => 0),
+    mochila: [], equip: equipVazio(), itemSeq: 1 };
 }
 /** O perfil guardado, conferido campo a campo; null quando não há (ou não dá para ler). */
 function lerPerfil() {
@@ -59,6 +60,13 @@ function lerPerfil() {
   if (TABELAS.HEROI.guerra[p.guerra]) q.guerra = p.guerra;
   q.estrelas = TABELAS.FASES.map((_, i) => limitar(Math.floor(Number(p.estrelas && p.estrelas[i]) || 0), 0, 3));
   q.recordes = TABELAS.FASES.map((_, i) => Math.max(0, Math.floor(Number(p.recordes && p.recordes[i]) || 0)));
+  // os itens chegaram na iteração 5: um herói salvo antes vem sem mochila e começa com ela vazia
+  q.mochila = (Array.isArray(p.mochila) ? p.mochila : []).map(lerItem).filter(Boolean).slice(0, 60);
+  for (const sl of SLOTS) { const it = lerItem(p.equip && p.equip[sl]); if (it && it.slot === sl) q.equip[sl] = it; }
+  let n = 1;
+  for (const it of q.mochila) it.id = n++;
+  for (const sl of SLOTS) if (q.equip[sl]) q.equip[sl].id = n++;
+  q.itemSeq = n;
   return q;
 }
 function salvarPerfil() {
@@ -111,7 +119,9 @@ function nomeHeroi(p) {
 /** A aparência que arte.js desenha: a raça, a figura do nível e as duas escolhas. */
 function aparencia(p) {
   const A = TABELAS.HEROI.arte;
-  return { raca: p.raca, nivel: A[Math.min(A.length, nivelDe(p.xp)) - 1] || 1, construcao: p.construcao, guerra: p.guerra };
+  const eq = {};
+  for (const sl of SLOTS) { const it = p.equip && p.equip[sl]; if (it) eq[sl] = { base: it.base, r: it.r }; }
+  return { raca: p.raca, nivel: A[Math.min(A.length, nivelDe(p.xp)) - 1] || 1, construcao: p.construcao, guerra: p.guerra, eq };
 }
 /** Uma especialidade escolhida, com o valor da mestria quando o herói já chegou lá. */
 function valorEsp(f, k, p) { return f ? (nivelDe(p.xp) >= TABELAS.HEROI.mestria && f[k + '5'] !== undefined ? f[k + '5'] : f[k]) : undefined; }
@@ -125,13 +135,167 @@ function multVidaTorres() { const p = perfil; return p && p.construcao === 'pedr
 function multMartelo() { const p = perfil; return p && p.construcao === 'engenheiro' ? valorEsp(fichaConstrucao(p), 'martelo', p) : 1; }
 function multAlcanceTorres() { const p = perfil; return p && p.construcao === 'engenheiro' ? valorEsp(fichaConstrucao(p), 'alcance_torres', p) : 1; }
 /** O dano das torres: o ajuste geral e o Engenho do herói. */
-function multDanoTorres() { return tune.dano_torres * (1 + (perfil ? perfil.engenho : 0) * tune.engenho_passo); }
-function multDanoHeroi() { const p = perfil; return tune.dano_heroi * (1 + p.forca * tune.forca_passo) * (fichaRaca(p).dano || 1); }
-function multRitmoHeroi() { return 1 + perfil.agilidade * tune.agilidade_passo; }
-function passoHeroi() { return tune.heroi_passo * (fichaRaca(perfil).passo || 1) * (1 + perfil.agilidade * tune.agilidade_passo); }
+function multDanoTorres() {
+  return tune.dano_torres * (1 + (perfil ? perfil.engenho : 0) * tune.engenho_passo) * Math.max(0.2, 1 + bonusItens(perfil).torres / 100);
+}
+function multDanoHeroi() {
+  const p = perfil;
+  return tune.dano_heroi * (1 + p.forca * tune.forca_passo) * (fichaRaca(p).dano || 1) * Math.max(0.2, 1 + bonusItens(p).dano / 100);
+}
+function multRitmoHeroi() { return (1 + perfil.agilidade * tune.agilidade_passo) * Math.max(0.3, 1 + bonusItens(perfil).ritmo / 100); }
+function passoHeroi() {
+  return tune.heroi_passo * (fichaRaca(perfil).passo || 1) * (1 + perfil.agilidade * tune.agilidade_passo) * Math.max(0.5, 1 + bonusItens(perfil).passo / 100);
+}
 function vidaMaxHeroi() {
   const p = perfil;
-  return Math.round((tune.heroi_vida + p.vigor * tune.vigor_passo + (nivelDe(p.xp) - 1) * tune.heroi_vida_nivel) * (fichaRaca(p).vida_heroi || 1));
+  return Math.round((tune.heroi_vida + p.vigor * tune.vigor_passo + (nivelDe(p.xp) - 1) * tune.heroi_vida_nivel + bonusItens(p).vida) * (fichaRaca(p).vida_heroi || 1));
+}
+/** A experiência: o bônus da raça e o dos itens. */
+function multXp(p) { return (fichaRaca(p).xp || 1) * Math.max(0, 1 + bonusItens(p).xp / 100); }
+/** A fração do dano que passa pela defesa dos itens: defesa_meia de defesa corta pela metade. */
+function fatorDefesa(p) { const d = Math.max(0, bonusItens(p).defesa); return tune.defesa_meia / (tune.defesa_meia + d); }
+
+// ---- Itens: caem dos monstros, o herói recolhe andando e equipa entre as fases -------------------------
+// Um item: { id, slot, base, r (raridade, 0 a 3), f (a fase onde caiu), st: { atributo: valor }, novo }.
+// Só dados simples: vai inteiro para o navegador dentro do perfil.
+const SLOTS = ['arma', 'elmo', 'armadura', 'botas', 'amuleto'];
+function equipVazio() { const e = {}; for (const sl of SLOTS) e[sl] = null; return e; }
+function raridade(it) { return TABELAS.ITENS.raridades[it.r] || TABELAS.ITENS.raridades[0]; }
+/** Um item lido do navegador, conferido campo a campo; null quando não serve. */
+function lerItem(o) {
+  const I = TABELAS.ITENS;
+  if (!o || typeof o !== 'object' || !I.slots[o.slot] || !I.slots[o.slot].bases[o.base]) return null;
+  const st = {};
+  if (o.st && typeof o.st === 'object') for (const k of Object.keys(o.st)) {
+    const v = Math.round(Number(o.st[k]));
+    if (I.stats[k] && Number.isFinite(v) && v !== 0) st[k] = limitar(v, -500, 5000);
+  }
+  return { id: 0, slot: o.slot, base: o.base, r: limitar(Math.floor(Number(o.r) || 0), 0, I.raridades.length - 1),
+    f: limitar(Math.floor(Number(o.f) || 0), 0, TABELAS.FASES.length - 1), st, novo: !!o.novo };
+}
+/** A soma dos atributos dos itens equipados. */
+function bonusItens(p) {
+  const b = { dano: 0, ritmo: 0, vida: 0, defesa: 0, passo: 0, torres: 0, xp: 0 };
+  if (p && p.equip) for (const sl of SLOTS) { const it = p.equip[sl]; if (it) for (const k in it.st) if (k in b) b[k] += it.st[k]; }
+  return b;
+}
+/** Sorteia a raridade: as melhores ficam mais prováveis a cada fase; nunca abaixo de rmin. */
+function sortearRaridade(rmin, fase) {
+  const R = TABELAS.ITENS.raridades, sorte = tune.sorte_por_fase * fase;
+  let tot = 0;
+  const pesos = R.map((x, i) => { const w = i < rmin ? 0 : x.peso * (1 + sorte * i); tot += w; return w; });
+  let v = rng() * tot;
+  for (let i = 0; i < R.length; i++) { if (pesos[i] <= 0) continue; v -= pesos[i]; if (v <= 0) return i; }
+  return R.length - 1;
+}
+/** Um item novo, sorteado com rng(): o encaixe, o modelo, a raridade e os números (que crescem com a fase). */
+function gerarItem(rmin, fase, slot) {
+  const I = TABELAS.ITENS;
+  slot = slot || SLOTS[Math.floor(rng() * SLOTS.length)];
+  const modelos = Object.keys(I.slots[slot].bases), base = modelos[Math.floor(rng() * modelos.length)];
+  const r = sortearRaridade(rmin || 0, fase), R = I.raridades[r];
+  const escala = R.mult * (1 + tune.item_escala_fase * fase) * (0.9 + rng() * 0.2);
+  const W = I.slots[slot].bases[base].st, st = {};
+  for (const k of Object.keys(W)) st[k] = Math.round(I.stats[k].base * W[k] * escala) || (W[k] > 0 ? 1 : -1);
+  const livres = Object.keys(I.stats).filter(k => !(k in W));
+  for (let e = 0; e < R.extras && livres.length; e++) {
+    const k = livres.splice(Math.floor(rng() * livres.length), 1)[0];
+    st[k] = Math.max(1, Math.round(I.stats[k].base * 0.5 * escala));
+  }
+  return { id: 0, slot, base, r, f: fase, st, novo: true };
+}
+/** O nome do item. A arma toma a forma da classe do herói (Espada, Arco, Cajado, Maça; Martelo antes dela). */
+function nomeItem(it, p) {
+  const I = TABELAS.ITENS, B = I.slots[it.slot].bases[it.base], q = I.qualidade[it.r] || I.qualidade[0];
+  if (it.slot === 'arma') {
+    const [nome, g] = I.armas[(p || perfil || {}).guerra || ''] || I.armas[''];
+    return [nome, B.adj[g === 'f' ? 1 : 0], q[g]].filter(Boolean).join(' ');
+  }
+  return B.nome + ' ' + q[B.g];
+}
+/** Um atributo do item em texto: +12% dano do herói, +4 defesa. */
+function textoAtributo(k, v) { const S = TABELAS.ITENS.stats[k]; return (v > 0 ? '+' : '') + v + (S.pct ? '%' : '') + ' ' + S.nome; }
+function linhasItem(it) { return Object.keys(it.st).map(k => textoAtributo(k, it.st[k])); }
+function itemPorId(p, id) {
+  for (const it of p.mochila) if (it.id === id) return it;
+  for (const sl of SLOTS) if (p.equip[sl] && p.equip[sl].id === id) return p.equip[sl];
+  return null;
+}
+function itemEquipado(p, it) { return !!it && p.equip[it.slot] === it; }
+function temItemNovo(p) { return !!p && p.mochila.some(it => it.novo); }
+/** Equipa um item da mochila; o que estava no encaixe volta para a mochila, no lugar dele. */
+function equiparItem(id) {
+  const p = perfil, i = p.mochila.findIndex(it => it.id === id);
+  if (i < 0) return false;
+  const it = p.mochila[i], velho = p.equip[it.slot];
+  p.mochila.splice(i, 1);
+  if (velho) p.mochila.splice(i, 0, velho);
+  it.novo = false; p.equip[it.slot] = it;
+  salvarPerfil(); tocar('equipar');
+  return true;
+}
+/** Tira o item do encaixe e o guarda na mochila (se couber). */
+function tirarItem(sl) {
+  const p = perfil, it = p.equip[sl];
+  if (!it || p.mochila.length >= tune.mochila_max) return false;
+  p.equip[sl] = null; p.mochila.push(it);
+  salvarPerfil(); tocar('clique');
+  return true;
+}
+function descartarItem(id) {
+  const p = perfil, i = p.mochila.findIndex(it => it.id === id);
+  if (i < 0) return false;
+  p.mochila.splice(i, 1);
+  salvarPerfil(); tocar('quebra');
+  return true;
+}
+/** O que muda se este item entrar no lugar do equipado: { atributo: diferença }. */
+function comparacao(p, it) {
+  const atual = p.equip[it.slot], d = {};
+  if (atual === it) return d;
+  for (const k in it.st) d[k] = (d[k] || 0) + it.st[k];
+  if (atual) for (const k in atual.st) d[k] = (d[k] || 0) - atual.st[k];
+  for (const k of Object.keys(d)) if (!d[k]) delete d[k];
+  return d;
+}
+
+// ---- Itens em campo ---------------------------------------------------------------------------------
+/** Um inimigo morto pode deixar um item no chão (a chance de TABELAS.ITENS.drop, sorteada com rng()). */
+function soltarItem(e) {
+  const I = TABELAS.ITENS, ch = (I.drop[e.tipo] || 0) * tune.item_chance;
+  if (!(ch > 0) || rng() >= ch) return;
+  const it = gerarItem(I.drop_min[e.tipo] || 0, state.fase);
+  const x = limitar(e.x, 0.4, COLS - 0.4), y = limitar(e.y + (e.voa ? 0.4 : 0), 1.2, LINHAS - 1.3);
+  state.chao.push({ x, y, it, t: 0 });
+  efeito('cai', x, y, { dur: 0.7, r: it.r });
+  if (it.r >= 2) { aviso(raridade(it).nome + '!', x, y - 0.7, raridade(it).cor); tocar('raro', 0.3); }
+}
+/** O herói recolhe o item: ele vai para a bolsa da fase e entra na mochila no fim. */
+function recolher(it, x, y, quieto) {
+  state.achados.push(it);
+  efeito('pega', x, y, { dur: 0.6, r: it.r });
+  if (quieto) return;
+  aviso(nomeItem(it), x, y - 0.5, raridade(it).cor);
+  tocar(it.r >= 2 ? 'raro' : 'item', 0.08);
+  events.push({ tipo: 'item', slot: it.slot, r: it.r });
+}
+function atualizarItens(dt) {
+  const h = state.heroi;
+  for (const c of state.chao) c.t += dt;
+  state.chao = state.chao.filter(c => {
+    if (!h.morto && Math.hypot(c.x - h.x, c.y - (h.y - 0.1)) <= tune.coleta_raio) { recolher(c.it, c.x, c.y); return false; }
+    return c.t < tune.item_duracao;
+  });
+}
+/** No fim da fase: a bolsa da fase vai para a mochila do perfil (o que não couber se perde). */
+function guardarAchados() {
+  const novos = [], perdidos = [];
+  for (const it of state.achados) {
+    if (perfil.mochila.length < tune.mochila_max) { it.id = perfil.itemSeq++; it.novo = true; perfil.mochila.push(it); novos.push(it); }
+    else perdidos.push(it);
+  }
+  state.achados = [];
+  return { novos, perdidos };
 }
 function maxSegura() { const G = fichaGuerra(perfil); return tune.heroi_segura + (G && G.segura ? G.segura : 0); }
 /** O ataque do herói: o martelo antes da classe; depois, o da classe, com Força, Agilidade e a raça. */
@@ -160,6 +324,7 @@ function novoJogo(n) {
     dorT: 0, vencida: null, // só aparência: o clarão do portão e a faixa de onda vencida
     idSeq: 1,
     xp: { abates: 0, ondas: 0, vitoria: 0 }, // a experiência desta fase, por origem; vai para o perfil no fim
+    chao: [], achados: [], bau: null, // os itens no chão, os recolhidos nesta fase e o do baú da vitória
     stats: { abates: 0, erguidas: 0, derrubadas: 0, quedas: 0 },
     andou: false, resultado: null,
   };
@@ -260,6 +425,7 @@ function moverHeroi(h, dx, dy) {
 function ferirHeroi(dano) {
   const h = state.heroi;
   if (h.morto || !(dano > 0)) return;
+  dano *= fatorDefesa(perfil);
   h.vida -= dano; h.dorT = 0.2; h.semLuta = 0;
   const u = state.efeitos.find(f => f.k === 'dano' && f.alvo === -1 && f.t < 0.25);
   if (u) { u.v += dano; u.t = 0; u.x = h.x; u.y = h.y; }
@@ -629,13 +795,14 @@ function atordoar(e, tempo) {
 /** A experiência da fase, por origem (abates, ondas, vitoria); vai para o perfil no fim da fase. */
 function ganharXp(origem, v) { if (v > 0) state.xp[origem] += v; }
 /** A experiência ganha nesta fase até agora, já com o bônus da raça. */
-function xpDaFase() { const x = state.xp; return Math.round((x.abates + x.ondas + x.vitoria) * (fichaRaca(perfil).xp || 1)); }
+function xpDaFase() { const x = state.xp; return Math.round((x.abates + x.ondas + x.vitoria) * multXp(perfil)); }
 function matar(e) {
   if (e.morto) return;
   e.morto = true;
   const def = TABELAS.INIMIGOS[e.tipo], ouro = Math.max(1, Math.round(def.ouro * tune.ouro_abates));
   state.ouro += ouro; state.score += 1; state.stats.abates += 1;
   ganharXp('abates', def.ouro * tune.xp_abate);
+  soltarItem(e);
   efeito('morte', e.x, e.y, { dur: 0.4, voa: e.voa, chefe: !!def.chefe });
   efeito('moeda', e.x, e.y - 0.3, { dur: 0.6 });
   efeito('alma', e.x, e.y, { dur: 0.9, voa: e.voa });
@@ -1042,7 +1209,7 @@ function fimDaOnda() {
   state.ouro += b;
   ganharXp('ondas', xo);
   state.ondasVencidas = n;
-  state.vencida = { n, b, xp: Math.round(xo * (fichaRaca(perfil).xp || 1)), t: 0 }; // a faixa dourada de onda vencida
+  state.vencida = { n, b, xp: Math.round(xo * multXp(perfil)), t: 0 }; // a faixa dourada de onda vencida
   for (let k = 0; k < 10; k++) efeito('estrela', 1 + rv() * 9, 4.4 + rv() * 2, { dur: 0.9 + rv() * 0.6 });
   for (const t of state.torres) if (t.estado === 'pronta') t.vida = t.vidaMax;
   state.etapa = 'preparo'; state.contagem = tune.pausa_entre_ondas;
@@ -1058,6 +1225,10 @@ function vencerFase() {
   state.fim = 'vitoria';
   ganharXp('vitoria', Math.round(tune.xp_vitoria + tune.xp_vitoria_por_fase * state.fase));
   state.gained = 'As ' + totalOndas() + ' ondas de ' + MAPA.def.nome + ' foram contidas.';
+  for (const c of state.chao) recolher(c.it, c.x, c.y, true); // vencer recolhe o que ficou no chão
+  state.chao = [];
+  state.bau = gerarItem(TABELAS.ITENS.vitoria_min, state.fase);
+  state.achados.push(state.bau);
   tocar('vitoria');
   events.push({ tipo: 'vitoria', fase: state.fase });
 }
@@ -1097,8 +1268,13 @@ function encerrarFase() {
     perfil.estrelas[state.fase] = Math.max(perfil.estrelas[state.fase] || 0, estrelas);
   }
   if (semFim) perfil.recordes[state.fase] = Math.max(perfil.recordes[state.fase] || 0, state.ondasVencidas);
+  const chao = state.chao.length; // o que ficou no chão numa derrota se perde
+  state.chao = [];
+  const { novos, perdidos } = guardarAchados();
   salvarPerfil();
-  state.resultado = { venceu, semFim, bruto, frac, ganho, antes, depois, estrelas, pontos: pontosLivres(perfil) };
+  state.resultado = { venceu, semFim, bruto, frac, ganho, antes, depois, estrelas, pontos: pontosLivres(perfil),
+    itens: novos, perdidos: perdidos.length, noChao: chao, bau: state.bau };
+  state.bau = null;
   events.push({ tipo: 'fim_da_fase', ganho, nivel: depois });
   return state.resultado;
 }
@@ -1107,6 +1283,7 @@ function largarFase() { if (!state.fim) state.fim = 'largou'; return encerrarFas
 /** Depois da vitória: a mesma fase segue com ondas sorteadas; a experiência volta a contar do zero. */
 function continuarSemFim() {
   state.fim = ''; state.semFim = true; state.resultado = null;
+  state.heroi.vida = Math.min(state.heroi.vida, vidaMaxHeroi()); // o equipamento pode ter mudado na tela de itens
   state.xp = { abates: 0, ondas: 0, vitoria: 0 };
   state.etapa = 'preparo'; state.contagem = tune.pausa_entre_ondas;
 }
@@ -1230,6 +1407,7 @@ function simular(dt) {
   atualizarOnda(dt);
   atualizarObras(dt);
   atualizarHeroi(dt);
+  atualizarItens(dt);
   atualizarTorres(dt);
   atualizarInimigos(dt);
   atualizarTiros(dt);

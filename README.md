@@ -4,6 +4,8 @@ Tower defense com herói de RPG, em pé para o celular. Os monstros descem de um
 
 O herói evolui de uma fase para a outra. Abates, ondas e vitórias dão experiência; perder ou sair da fase guarda metade dela. Cada nível dá pontos de Força, Vigor, Agilidade e Engenho. No nível 2 o herói escolhe o ofício de construção (Pedreiro, Engenheiro ou Arquiteto), no 3 a classe de guerra (Guerreiro, Patrulheiro, Mago ou Clérigo) e no 5 ganha a mestria das duas. A figura dele muda conforme sobe, e ele fica guardado no navegador.
 
+Os monstros também deixam itens no chão, e o herói recolhe andando por cima. Há itens para 5 encaixes (arma, cabeça, corpo, pés e pescoço), em 4 raridades: Comum, Incomum, Raro e Épico. Eles melhoram o dano, o ritmo, a vida, a defesa e o passo do herói, o dano das torres ou a experiência. Vencer a fase recolhe o que ficou no chão e abre um baú. Cada peça equipada aparece na figura do herói.
+
 **Jogar:** https://edpschw.github.io/pedra-e-flecha/
 
 ## Como jogar
@@ -12,7 +14,8 @@ O herói evolui de uma fase para a outra. Abates, ondas e vitórias dão experi�
 - Toque numa torre para evoluir, escolher um dos dois ramos ou vender (também com dois toques).
 - **Chamar** traz a onda antes da hora, com ouro extra.
 - Entre as fases, no mapa, **Evoluir** gasta os pontos e escolhe o ofício e a classe do herói.
-- No computador: setas ou WASD andam, clique ergue, Espaço ergue à frente do herói, 1 a 6 trocam a torre, U, Z/X, V, N, F, P, M e H (a ficha do herói).
+- **Itens** mostra o equipamento e a mochila: toque num item para ver o que muda, toque de novo para equipar.
+- No computador: setas ou WASD andam, clique ergue, Espaço ergue à frente do herói, 1 a 6 trocam a torre, U, Z/X, V, N, F, P, M e H (a ficha do herói); I abre os itens.
 
 ## Sobre
 - HTML e JavaScript puros, sem biblioteca, sem CDN e sem passo de build; os sons são gerados no navegador.

@@ -1,5 +1,5 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// Question: Erguer o labirinto enquanto o herói luta na trilha, fase após fase, rende um herói que dá gosto evoluir?
+// Question: Erguer o labirinto enquanto o herói luta na trilha e recolhe o que os monstros deixam cair rende um herói que dá gosto evoluir e equipar?
 // Date: 2026-12-13
 // Every tuning value lives here, each with value, min, max and step. The game reads them live
 // through tune.<name> (index.html); the tweak panel, an add-on, writes them back here.
@@ -54,6 +54,15 @@ window.CONFIG = {
   engenho_passo: { value: 0.06, min: 0, max: 0.3, step: 0.01 },      // Engenho: +6% de dano de todas as torres por ponto
   estrelas_3: { value: 0.9, min: 0.5, max: 1, step: 0.05 },          // fração das vidas que precisa sobrar para 3 estrelas
   estrelas_2: { value: 0.5, min: 0.1, max: 0.9, step: 0.05 },        // e para 2 estrelas
+
+  // ---- Itens: caem dos monstros, o herói recolhe andando e equipa entre as fases ----------------
+  item_chance: { value: 1, min: 0, max: 4, step: 0.1 },              // multiplica a chance de cada inimigo deixar cair um item
+  item_duracao: { value: 30, min: 5, max: 120, step: 5 },            // s que um item fica no chão antes de sumir
+  coleta_raio: { value: 0.7, min: 0.2, max: 2, step: 0.05 },         // casas: o herói recolhe o que estiver a esta distância
+  mochila_max: { value: 30, min: 6, max: 30, step: 6 },              // itens que cabem na mochila (a tela mostra até 30)
+  item_escala_fase: { value: 0.2, min: 0, max: 1, step: 0.05 },      // +20% nos números do item a cada fase depois da primeira
+  sorte_por_fase: { value: 0.25, min: 0, max: 1, step: 0.05 },       // quanto as raridades melhores ficam mais prováveis a cada fase
+  defesa_meia: { value: 60, min: 10, max: 300, step: 5 },            // a defesa que corta pela metade o dano no herói
 
   // ---- Inimigos ---------------------------------------------------------------------------
   vida_inimigos: { value: 1, min: 0.3, max: 3, step: 0.05 },         // multiplica a vida de todos
@@ -407,6 +416,61 @@ window.TABELAS = {
       clerigo: { nome: 'Clérigo', curto: 'Maça e bênção: as torres perto dele saram.', dano: 6, recarga: 1.0, alcance: 1.3,
         ar: false, aura: 2.0, pressa: 0.2, cura: 4, pressa5: 0.35, cura5: 8 },
     },
+  },
+
+  // ---- Itens. drop: a chance de cada inimigo deixar cair um item (vezes item_chance); drop_min: a
+  //      raridade mínima (o Ogro Rei: rara). raridades: a cor, a rampa da paleta que pinta o item no
+  //      herói, o multiplicador dos números, o peso no sorteio e quantos atributos extras o item traz.
+  //      stats: o valor-base de cada atributo (pct: em %). Cada modelo pesa os atributos com st.
+  //      O nome da arma segue a classe do herói (armas); qualidade é o adjetivo de cada raridade.
+  ITENS: {
+    drop: { goblin: 0.05, lobo: 0.04, orc: 0.14, esqueleto: 0.09, morcego: 0.06, xama: 0.14, ogro: 1 },
+    drop_min: { ogro: 2 },
+    vitoria_min: 1, // o baú da vitória: incomum ou melhor
+    raridades: [
+      { nome: 'Comum', cor: '#c3cad8', rampa: 'pedra', mult: 1, peso: 62, extras: 0 },
+      { nome: 'Incomum', cor: '#b4dc6a', rampa: 'gob', mult: 1.6, peso: 27, extras: 0 },
+      { nome: 'Raro', cor: '#68ace6', rampa: 'gelo', mult: 2.4, peso: 9, extras: 1 },
+      { nome: 'Épico', cor: '#cba2ee', rampa: 'roxo', mult: 3.4, peso: 2, extras: 2 },
+    ],
+    stats: {
+      dano: { nome: 'dano do herói', base: 6, pct: true },
+      ritmo: { nome: 'ritmo do herói', base: 5, pct: true },
+      vida: { nome: 'vida do herói', base: 12 },
+      defesa: { nome: 'defesa', base: 4 },
+      passo: { nome: 'passo do herói', base: 5, pct: true },
+      torres: { nome: 'dano das torres', base: 4, pct: true },
+      xp: { nome: 'experiência', base: 6, pct: true },
+    },
+    slots: {
+      arma: { nome: 'Arma', bases: {
+        leve: { adj: ['Leve', 'Leve'], st: { ritmo: 1.2, dano: 0.5 } },
+        firme: { adj: ['', ''], st: { dano: 1.1 } },
+        pesada: { adj: ['Pesado', 'Pesada'], st: { dano: 1.7, ritmo: -0.4 } } } },
+      elmo: { nome: 'Cabeça', bases: {
+        capuz: { nome: 'Capuz', g: 'm', st: { vida: 0.7, passo: 0.5 } },
+        elmo: { nome: 'Elmo', g: 'm', st: { defesa: 1 } },
+        chifres: { nome: 'Elmo de Chifres', g: 'm', st: { vida: 0.6, defesa: 0.8 } } } },
+      armadura: { nome: 'Corpo', bases: {
+        gibao: { nome: 'Gibão', g: 'm', st: { vida: 1.2 } },
+        malha: { nome: 'Cota de Malha', g: 'f', st: { defesa: 1.2 } },
+        peitoral: { nome: 'Peitoral', g: 'm', st: { vida: 0.8, defesa: 0.9, passo: -0.3 } } } },
+      botas: { nome: 'Pés', bases: {
+        botas: { nome: 'Botas', g: 'fp', st: { passo: 1 } },
+        ferro: { nome: 'Botas de Ferro', g: 'fp', st: { passo: 0.5, defesa: 0.6 } },
+        grevas: { nome: 'Grevas', g: 'fp', st: { defesa: 1, vida: 0.3 } } } },
+      amuleto: { nome: 'Pescoço', bases: {
+        amuleto: { nome: 'Amuleto', g: 'm', st: { torres: 1 } },
+        talisma: { nome: 'Talismã', g: 'm', st: { dano: 0.6, torres: 0.6 } },
+        pingente: { nome: 'Pingente', g: 'm', st: { xp: 1 } } } },
+    },
+    qualidade: [
+      { m: 'Simples', f: 'Simples', fp: 'Simples' },
+      { m: 'Reforçado', f: 'Reforçada', fp: 'Reforçadas' },
+      { m: 'Rúnico', f: 'Rúnica', fp: 'Rúnicas' },
+      { m: 'Ancestral', f: 'Ancestral', fp: 'Ancestrais' },
+    ],
+    armas: { '': ['Martelo', 'm'], guerreiro: ['Espada', 'f'], patrulheiro: ['Arco', 'm'], mago: ['Cajado', 'm'], clerigo: ['Maça', 'f'] },
   },
 
   // ---- Modo sem fim, depois de vencer uma fase: a onda n gasta ameaca_base + n × ameaca_por_onda

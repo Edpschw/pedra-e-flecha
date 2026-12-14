@@ -70,6 +70,12 @@ const SONS = {
     [392, 523, 659, 784, 1047, 1319].forEach((f, i) => somTom(f, f, 0.2, 'triangle', 0.06, i * 0.07));
     somTom(1568, 2093, 0.45, 'sine', 0.04, 0.42);
   },
+  item() { somTom(988, 1319, 0.07, 'triangle', 0.05); somTom(1319, 1760, 0.09, 'triangle', 0.04, 0.06); },
+  raro() { // um item raro ou melhor: um brilho que sobe e fica soando
+    [784, 1047, 1319, 1568, 2093].forEach((f, i) => somTom(f, f, 0.16, 'triangle', 0.05, i * 0.06));
+    somTom(2093, 3136, 0.5, 'sine', 0.03, 0.3);
+  },
+  equipar() { somRuido(0.06, 0.18, 2200, 'bandpass', 0, 4); somTom(620, 900, 0.07, 'square', 0.03, 0.03); },
   magia() { somTom(900, 1700, 0.12, 'sine', 0.05); somTom(1350, 2400, 0.1, 'triangle', 0.025, 0.03); },
   vitoria() {
     [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => somTom(f, f, 0.22, 'square', 0.05, i * 0.13));

@@ -28,11 +28,11 @@
 <body>
 <canvas id="game"></canvas>
 <div id="girar">Gire o celular para jogar em pé.</div>
-<script src="config.js?v=3"></script>
+<script src="config.js?v=4"></script>
 <script src="fonte.js?v=1"></script>
-<script src="arte.js?v=3"></script>
-<script src="som.js?v=2"></script>
-<script src="jogo.js?v=4"></script>
+<script src="arte.js?v=4"></script>
+<script src="som.js?v=3"></script>
+<script src="jogo.js?v=5"></script>
 <script>
 'use strict';
 // A tela do Pedra e Flecha, em pé, para o celular. As regras ficam em jogo.js, a arte em arte.js,
@@ -53,6 +53,7 @@ const CONTROLS = [              // shown on the title screen
   'Toque de novo: a torre sobe ali mesmo.',
   'Toque numa torre: evoluir, escolher o ramo, vender.',
   'Cada fase dá experiência: evolua o herói no mapa.',
+  'Monstros deixam itens: ande por cima para pegar.',
   'No computador: setas ou WASD andam, clique ergue,',
   'Espaço ergue à frente do herói, 1 a 6 trocam a torre,',
   'U evolui, Z ou X o ramo, V vende, N chama a onda,',
@@ -508,6 +509,7 @@ function desenharCoisas(cur) {
     }]);
   }
   for (const e of s.inimigos) if (!e.voa) lista.push([cyPx(e.y) + 6, () => desenharInimigo(e)]);
+  for (const c of s.chao) lista.push([cyPx(c.y) + 2, () => desenharItemChao(c)]);
   const h = s.heroi;
   lista.push([cyPx(h.morto ? MAPA.portao[1] - 0.55 : h.y) + 10, desenharHeroi]);
   lista.sort((a, b) => a[0] - b[0]);
@@ -595,6 +597,31 @@ function desenharHeroi() {
     const a = state.t * 2.3;
     estrelinha(px + Math.cos(a) * 10, py - 12 + Math.sin(a * 1.7) * 9, hexa('ouro', 4));
   }
+}
+// ---- Itens: no chão, com a luz da raridade -------------------------------------------------------------
+function rgbDe(hex) { return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', '); }
+function iconeDe(it) { return iconeItem(it.slot, it.base, it.r, perfil && perfil.guerra); }
+function desenharItemChao(c) {
+  if (tune.item_duracao - c.t < 5 && Math.floor(state.t * 8) % 2) return; // pisca antes de sumir
+  const px = Math.round(cxPx(c.x)), py = Math.round(cyPx(c.y)), R = raridade(c.it), cor = rgbDe(R.cor);
+  const pulo = c.t < 0.45 ? Math.round(Math.sin(c.t / 0.45 * Math.PI) * 12) : 0; // o item salta ao cair
+  const bob = Math.round(Math.sin(state.t * 3 + c.x * 2) * 1.2);
+  sombraChao(px, py + 3, 5);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  halo(px, py - 5 - pulo, 11 + c.it.r * 3, cor, 0.3 + 0.15 * c.it.r + 0.1 * Math.sin(state.t * 5));
+  if (c.it.r >= 2) { // raro e épico: um feixe de luz que se vê de longe
+    ctx.globalAlpha = 0.18 + 0.08 * Math.sin(state.t * 4);
+    ctx.fillStyle = `rgb(${cor})`; ctx.fillRect(px - 2, py - 46, 5, 40); ctx.fillRect(px - 1, py - 58, 3, 12);
+  }
+  ctx.restore(); ctx.globalAlpha = 1;
+  ctx.drawImage(iconeDe(c.it), px - 8, py - 13 - pulo + bob);
+}
+/** Uma bolsinha de couro (o contador do topo). */
+function sacoPx(x, y) {
+  ctx.fillStyle = UI.escuro; ctx.fillRect(x + 1, y + 2, 8, 8); ctx.fillRect(x + 3, y, 4, 3);
+  ctx.fillStyle = hexa('terra', 3); ctx.fillRect(x + 2, y + 3, 6, 6); ctx.fillRect(x + 4, y + 1, 2, 2);
+  ctx.fillStyle = hexa('terra', 4); ctx.fillRect(x + 3, y + 4, 2, 2);
+  ctx.fillStyle = hexa('ouro', 2); ctx.fillRect(x + 3, y + 3, 4, 1);
 }
 function desenharTiros() {
   for (const p of state.tiros) {
@@ -686,6 +713,21 @@ function desenharEfeitos() {
         ctx.globalAlpha = 1; break;
       }
       case 'raio': desenharRaio(e); break;
+      case 'cai': { // um item caiu: faíscas na cor da raridade
+        const cor = TABELAS.ITENS.raridades[e.r].cor;
+        ctx.globalAlpha = 1 - k;
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10 + e.s) * Math.PI * 2, r = 3 + 12 * k;
+          pontoPx(x + Math.cos(a) * r, y - 6 + Math.sin(a) * r * 0.6, cor);
+        }
+        ctx.globalAlpha = 1; break;
+      }
+      case 'pega': { // recolhido: um anel e brilhos que sobem
+        const cor = TABELAS.ITENS.raridades[e.r].cor;
+        ctx.globalAlpha = 1 - k; anelPx(x, y - 4, 4 + 12 * k, cor, 3);
+        for (let i = 0; i < 3; i++) estrelinha(x - 6 + i * 6, y - 8 - 18 * k - i * 3, cor);
+        ctx.globalAlpha = 1; break;
+      }
       case 'anel': ctx.globalAlpha = 1 - k; anelPx(x, y, e.r * TAM * (0.35 + 0.65 * k), e.cor, 3); ctx.globalAlpha = 1; break;
       case 'cura': {
         ctx.globalAlpha = 1 - k;
@@ -1125,6 +1167,10 @@ function desenharTopo(bs, hover) {
   escrever(String(Math.floor(s.ouro)), OURO_HUD.x + 8, 8, UI.ouro, { escala: 2 });
   ic('coracao', 214, 11);
   escrever(String(s.vidas), 227, 8, s.vidas <= 5 ? UI.ruim : UI.texto, { escala: 2 });
+  if (s.achados.length) { // a bolsa da fase: os itens já recolhidos
+    sacoPx(254, 10);
+    escrever(String(s.achados.length), 266, 12, s.achados.some(it => it.r >= 2) ? UI.gelo : UI.texto);
+  }
   for (const b of bs) {
     if (b.acao !== 'rapido' && b.acao !== 'pausa') continue;
     const ligado = b.acao === 'rapido' && s.rapido;
@@ -1370,7 +1416,8 @@ function desenharMoedas() {
 
 // ---- As outras telas ---------------------------------------------------------------------------------
 const BOTOES_PAUSA = [['voltar', 280], ['som', 332], ['recomecar', 384], ['mapa', 436]].map(([id, y]) => ({ id, x: 40, y, w: 280, h: 42 }));
-const BOTOES_OVER = [['denovo', 400], ['evoluir', 448], ['mapa', 496]].map(([id, y]) => ({ id, x: 40, y, w: 280, h: 42 }));
+const BOTOES_OVER = [{ id: 'denovo', x: 40, y: 400, w: 280, h: 42 }, { id: 'evoluir', x: 40, y: 448, w: 136, h: 42 },
+  { id: 'itens', x: 184, y: 448, w: 136, h: 42 }, { id: 'mapa', x: 40, y: 496, w: 280, h: 42 }];
 /** O botão de tela tocado neste passo: o id, 'fora' para um toque fora deles, ou ''. */
 function toqueEm(lista) {
   for (const c of cliques) { const b = lista.find(b => dentroDe(b, c.x, c.y)); if (b) return b.id; }
@@ -1435,7 +1482,7 @@ function desenharTitulo() {
   telaEscura(0.5);
   escrever('PEDRA E FLECHA', W / 2, 40, UI.ouro, { alinhar: 'c', escala: 3 });
   escrever('Erga o labirinto.', W / 2, 78, UI.texto, { alinhar: 'c', escala: 2 });
-  escrever('Evolua o herói.', W / 2, 100, UI.texto, { alinhar: 'c', escala: 2 });
+  escrever('Evolua e equipe o herói.', W / 2, 100, UI.texto, { alinhar: 'c', escala: 2 });
   const bx = 14, by = 128, bw = 332, bh = 34 + CONTROLS.length * 13;
   caixa(bx, by, bw, bh, UI.fundo, UI.borda);
   escrever('Como jogar', bx + 10, by + 8, UI.ouro, { escala: 2 });
@@ -1559,7 +1606,7 @@ function faseInicial() {
   return n;
 }
 function botoesMapa() {
-  const bs = [{ id: 'evoluir', x: 262, y: 48, w: 86, h: 36 }];
+  const bs = [{ id: 'evoluir', x: 262, y: 32, w: 86, h: 32 }, { id: 'itens', x: 262, y: 68, w: 86, h: 32 }];
   TABELAS.FASES.forEach((f, i) => bs.push({ id: 'fase', n: i, x: 8, y: 112 + i * 70, w: 344, h: 66 }));
   bs.push({ id: 'jogar', x: 40, y: 540, w: 280, h: 44 });
   return bs;
@@ -1578,12 +1625,14 @@ function atualizarMapa(dt) {
   if (passo) { faseSel = (faseSel + passo + nF) % nF; tocar('clique'); }
   for (let k = 1; k <= nF; k++) if (pressed('Digit' + k) || pressed('Numpad' + k)) { faseSel = k - 1; tocar('clique'); }
   if (pressed('KeyH') || pressed('KeyE')) { irPara('evolucao'); return; }
+  if (pressed('KeyI')) { abrirItens('mapa'); return; }
   if (pressed('Escape')) { irPara('title'); return; }
   if (telaT > 0.25 && (pressed('Enter') || pressed('Space'))) { jogarFase(faseSel); return; }
   for (const c of cliques) {
     const b = bs.find(b => dentroDe(b, c.x, c.y));
     if (!b) continue;
     if (b.id === 'evoluir') { irPara('evolucao'); tocar('clique'); return; }
+    if (b.id === 'itens') { abrirItens('mapa'); return; }
     if (b.id === 'jogar') { jogarFase(faseSel); return; }
     if (b.n === faseSel && telaT > 0.4) { jogarFase(b.n); return; }
     faseSel = b.n; tocar('clique');
@@ -1612,6 +1661,9 @@ function desenharMapa() {
     discoPx(be.x + be.w - 3, be.y + 1, 5, hexa('verm', 2));
     escrever('!', be.x + be.w - 3, be.y - 2, '#ffffff', { alinhar: 'c' });
   }
+  const bi = bs[1], novo = temItemNovo(p);
+  botaoTela(bi, `Itens ${p.mochila.length}`, novo);
+  if (novo && Math.floor(t * 3) % 3) sinalNovo(bi);
   for (const b of bs) {
     if (b.id !== 'fase') continue;
     const F = TABELAS.FASES[b.n], aberta = faseAberta(b.n), sel = faseSel === b.n, hov = mouse.dentro && dentroDe(b, mouse.x, mouse.y);
@@ -1633,7 +1685,7 @@ function desenharMapa() {
   }
   const bj = bs[bs.length - 1], ok = faseAberta(faseSel);
   botaoTela(bj, ok ? `Jogar: ${TABELAS.FASES[faseSel].nome}` : 'Fase fechada', ok, !ok);
-  escrever(ehToque() ? 'Toque numa fase; toque de novo para jogar.' : 'Setas escolhem a fase · Enter joga · H evolui o herói', W / 2, 596, UI.fraco, { alinhar: 'c' });
+  escrever(ehToque() ? 'Toque numa fase; toque de novo para jogar.' : 'Setas: fase · Enter joga · H evolui · I itens', W / 2, 596, UI.fraco, { alinhar: 'c' });
   if (escolhaPendente(p)) escrever('Há uma especialidade para escolher: toque em Evoluir.', W / 2, 612, UI.ouro, { alinhar: 'c' });
 }
 
@@ -1804,6 +1856,136 @@ function desenharHerois() {
     escrever(TABELAS.HEROI.construcao[c].nome, 36 + i * 88, y3 + 76, UI.fraco, { alinhar: 'c' });
   });
 }
+// ---- Os itens do herói: o equipamento em cima, a mochila embaixo -------------------------------------
+const NOME_SLOT = { arma: 'Arma', elmo: 'Cabeça', armadura: 'Corpo', botas: 'Pés', amuleto: 'Pescoço' };
+let itensVolta = 'mapa', posIt = { k: 'cel', i: 0 }, armadoDescarte = false, brilhoItem = { sl: '', ate: 0 };
+function itemDaPos(pos) { return pos.k === 'slot' ? perfil.equip[SLOTS[pos.i]] : perfil.mochila[pos.i] || null; }
+function selecionarPos(pos) {
+  posIt = pos; armadoDescarte = false;
+  const it = itemDaPos(pos);
+  if (it && it.novo) { it.novo = false; salvarPerfil(); } // visto: perde a marca de novo
+}
+/** Ao abrir: o primeiro item novo, senão o primeiro da mochila, senão o primeiro equipado. */
+function iniciarPosItens() {
+  const p = perfil, i = p.mochila.findIndex(it => it.novo);
+  if (i >= 0) return selecionarPos({ k: 'cel', i });
+  if (p.mochila.length) return selecionarPos({ k: 'cel', i: 0 });
+  const sl = SLOTS.findIndex(x => p.equip[x]);
+  selecionarPos(sl >= 0 ? { k: 'slot', i: sl } : { k: 'cel', i: 0 });
+}
+function abrirItens(de) { itensVolta = de; irPara('itens'); iniciarPosItens(); tocar('clique'); }
+function botoesItens() {
+  const bs = SLOTS.map((sl, i) => ({ id: 'slot', i, sl, x: 8 + i * 70, y: 140, w: 64, h: 60 }));
+  for (let i = 0; i < tune.mochila_max; i++) bs.push({ id: 'cel', i, x: 13 + (i % 6) * 56, y: 224 + Math.floor(i / 6) * 56, w: 52, h: 52 });
+  bs.push({ id: 'acao', x: 8, y: 598, w: 112, h: 38 }, { id: 'descartar', x: 124, y: 598, w: 112, h: 38 }, { id: 'voltar', x: 240, y: 598, w: 112, h: 38 });
+  return bs;
+}
+/** Equipar o item marcado, ou tirar o equipado. */
+function acaoItem() {
+  const it = itemDaPos(posIt);
+  if (!it) { tocar('erro'); return; }
+  if (itemEquipado(perfil, it)) {
+    if (tirarItem(it.slot)) selecionarPos({ k: 'cel', i: perfil.mochila.length - 1 });
+    else tocar('erro');
+  } else if (equiparItem(it.id)) {
+    selecionarPos({ k: 'slot', i: SLOTS.indexOf(it.slot) });
+    brilhoItem = { sl: it.slot, ate: clock.now() + 0.7 };
+  }
+}
+function descartarMarcado() {
+  const it = itemDaPos(posIt);
+  if (!it || itemEquipado(perfil, it)) { tocar('erro'); return; }
+  if (!armadoDescarte) { armadoDescarte = true; tocar('clique'); return; }
+  descartarItem(it.id);
+  selecionarPos({ k: 'cel', i: Math.min(posIt.i, Math.max(0, perfil.mochila.length - 1)) });
+}
+function atualizarItensTela(dt) {
+  telaT += dt;
+  const n = tune.mochila_max, dx = pressed('ArrowRight') - pressed('ArrowLeft'), dy = pressed('ArrowDown') - pressed('ArrowUp');
+  if (dx || dy) tocar('clique');
+  if (posIt.k === 'slot') {
+    if (dx) selecionarPos({ k: 'slot', i: (posIt.i + dx + SLOTS.length) % SLOTS.length });
+    if (dy > 0) selecionarPos({ k: 'cel', i: posIt.i });
+  } else {
+    if (dx) selecionarPos({ k: 'cel', i: limitar(posIt.i + dx, 0, n - 1) });
+    if (dy > 0 && posIt.i + 6 < n) selecionarPos({ k: 'cel', i: posIt.i + 6 });
+    if (dy < 0) selecionarPos(posIt.i >= 6 ? { k: 'cel', i: posIt.i - 6 } : { k: 'slot', i: Math.min(SLOTS.length - 1, posIt.i) });
+  }
+  if (pressed('Escape') || pressed('KeyI')) { irPara(itensVolta); tocar('clique'); return; }
+  if (telaT > 0.2 && (pressed('Enter') || pressed('Space'))) acaoItem();
+  if (pressed('Delete') || pressed('Backspace') || pressed('KeyX')) descartarMarcado();
+  for (const c of cliques) {
+    const b = botoesItens().find(b => dentroDe(b, c.x, c.y));
+    if (!b) continue;
+    if (b.id === 'voltar') { irPara(itensVolta); tocar('clique'); return; }
+    if (b.id === 'acao') acaoItem();
+    else if (b.id === 'descartar') descartarMarcado();
+    else {
+      const pos = { k: b.id, i: b.i }, mesmo = posIt.k === pos.k && posIt.i === pos.i;
+      if (mesmo && itemDaPos(pos)) acaoItem(); // tocar de novo no marcado: equipa (ou tira)
+      else { selecionarPos(pos); tocar('clique'); }
+    }
+  }
+}
+function sinalNovo(b) {
+  discoPx(b.x + b.w - 3, b.y + 1, 6, UI.escuro);
+  discoPx(b.x + b.w - 3, b.y + 1, 5, hexa('verm', 2));
+  escrever('!', b.x + b.w - 3, b.y - 2, '#ffffff', { alinhar: 'c' });
+}
+/** A ficha do item marcado: nome na cor da raridade, os atributos e o que muda se trocar. */
+function fichaItem(it, y) {
+  const p = perfil, R = raridade(it), nome = nomeItem(it), eq = itemEquipado(p, it);
+  escrever(nome, 16, y, R.cor, { escala: larguraTexto(nome) * 2 <= 328 ? 2 : 1 });
+  escrever(`${R.nome} · ${NOME_SLOT[it.slot]} · ${eq ? 'equipado' : 'achado na fase ' + (it.f + 1)}`, 16, y + 20, UI.fraco);
+  linhasItem(it).slice(0, 4).forEach((l, i) => escrever(l, 16, y + 34 + i * 12, l[0] === '-' ? UI.ruim : UI.texto));
+  if (eq) { escrever('Toque de novo para tirar.', 186, y + 34, UI.fraco); return; }
+  const d = comparacao(p, it), ks = Object.keys(d), atual = p.equip[it.slot];
+  escrever(atual ? 'Trocando, o herói fica com:' : 'Encaixe vazio. Equipado, dá:', 186, y + 34, UI.ouro);
+  if (!ks.length) escrever('o mesmo de agora', 186, y + 46, UI.fraco);
+  ks.slice(0, 3).forEach((k, i) => escrever(textoAtributo(k, d[k]), 186, y + 46 + i * 12, d[k] > 0 ? UI.bom : UI.ruim));
+}
+function desenharItensTela() {
+  const t = clock.now(), q = Math.floor(t * 6) % 4, p = perfil, bs = botoesItens(), sel = itemDaPos(posIt);
+  clear('#0c0a10');
+  escrever('ITENS DO HERÓI', W / 2, 8, UI.ouro, { alinhar: 'c', escala: 2 });
+  const acende = brilhoItem.ate > t;
+  caixa(8, 30, 100, 102, UI.fundo2, acende ? UI.ouro : UI.borda);
+  if (acende) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; halo(58, 80, 46, '255, 214, 120', (brilhoItem.ate - t) / 0.7 * 0.5); ctx.restore(); ctx.globalAlpha = 1; }
+  ctx.drawImage(arteHeroi(aparencia(p)).anda[q].n, 10, 32, 96, 96);
+  escrever(nomeHeroi(p), 116, 32, UI.texto);
+  escrever(`Nível ${nivelHeroi()} · ${SLOTS.filter(sl => p.equip[sl]).length} de 5 equipados`, 116, 44, UI.ouro);
+  const b = bonusItens(p), ks = Object.keys(b).filter(k => b[k]);
+  if (ks.length) {
+    escrever('Os itens dão:', 116, 60, UI.fraco);
+    ks.slice(0, 6).forEach((k, i) => escrever(textoAtributo(k, b[k]), 116 + (i % 2) * 118, 74 + Math.floor(i / 2) * 12, b[k] > 0 ? UI.bom : UI.ruim));
+    if (b.defesa > 0) escrever(`A defesa corta ${Math.round((1 - fatorDefesa(p)) * 100)}% do dano no herói.`, 116, 112, UI.fraco);
+  } else blocos([['Nada equipado ainda. Os monstros deixam itens: ande por cima deles para pegar.', UI.fraco]], 116, 62, 236, 130);
+  for (const bt of bs) {
+    if (bt.id === 'slot') {
+      const it = p.equip[bt.sl], marc = posIt.k === 'slot' && posIt.i === bt.i;
+      caixa(bt.x, bt.y, bt.w, bt.h, marc ? UI.fundo2 : UI.fundo, marc ? UI.ouro : it ? raridade(it).cor : UI.borda);
+      escrever(NOME_SLOT[bt.sl], bt.x + bt.w / 2, bt.y + 4, UI.fraco, { alinhar: 'c' });
+      if (it) ctx.drawImage(iconeDe(it), bt.x + 16, bt.y + 18, 32, 32);
+      else escrever('vazio', bt.x + bt.w / 2, bt.y + 32, UI.borda, { alinhar: 'c' });
+      if (acende && brilhoItem.sl === bt.sl) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; halo(bt.x + 32, bt.y + 34, 26, '255, 214, 120', 0.6); ctx.restore(); ctx.globalAlpha = 1; }
+    } else if (bt.id === 'cel') {
+      const it = p.mochila[bt.i], marc = posIt.k === 'cel' && posIt.i === bt.i;
+      caixa(bt.x, bt.y, bt.w, bt.h, it ? (marc ? UI.fundo2 : UI.fundo) : 'rgba(20, 15, 28, 0.7)', marc ? UI.ouro : it ? raridade(it).cor : UI.fundo2);
+      if (!it) continue;
+      ctx.drawImage(iconeDe(it), bt.x + 10, bt.y + 10, 32, 32);
+      if (it.novo && Math.floor(t * 3) % 3) sinalNovo(bt);
+    }
+  }
+  escrever(`Mochila ${p.mochila.length} de ${tune.mochila_max}`, 14, 210, UI.texto);
+  escrever(ehToque() ? 'toque duas vezes para equipar' : 'Enter equipa · X descarta · Esc volta', 346, 210, UI.fraco, { alinhar: 'd' });
+  caixa(8, 504, 344, 90, UI.fundo, sel ? raridade(sel).cor : UI.borda);
+  if (sel) fichaItem(sel, 511);
+  else blocos([[posIt.k === 'slot' ? `${NOME_SLOT[SLOTS[posIt.i]]}: nada equipado. Escolha um item da mochila.` : 'Espaço vazio. Os itens que o herói recolhe nas fases aparecem aqui.', UI.fraco]], 16, 512, 328, 590);
+  const eq = sel && itemEquipado(p, sel), cheia = p.mochila.length >= tune.mochila_max;
+  botaoTela(bs[bs.length - 3], eq ? 'Tirar' : 'Equipar', !!sel && !eq, !sel || (eq && cheia));
+  botaoTela(bs[bs.length - 2], armadoDescarte ? 'De novo: jogar fora' : 'Jogar fora', armadoDescarte, !sel || eq);
+  botaoTela(bs[bs.length - 1], 'Voltar');
+}
 function linhaStats() {
   const st = state.stats;
   return `Abates: ${st.abates} · torres erguidas: ${st.erguidas} · derrubadas: ${st.derrubadas} · o herói caiu ${st.quedas}×`;
@@ -1824,8 +2006,29 @@ function escreverLinhas(linhas, y) {
   return y;
 }
 function botoesResultado() {
-  const ids = ['evoluir'].concat(state.fase + 1 < TABELAS.FASES.length ? ['proxima'] : [], ['mapa', 'semfim']);
-  return ids.map((id, i) => ({ id, x: 40, y: 400 + i * 48, w: 280, h: 42 }));
+  const bs = [{ id: 'evoluir', x: 40, y: 400, w: 136, h: 42 }, { id: 'itens', x: 184, y: 400, w: 136, h: 42 }];
+  const ids = (state.fase + 1 < TABELAS.FASES.length ? ['proxima'] : []).concat(['mapa', 'semfim']);
+  ids.forEach((id, i) => bs.push({ id, x: 40, y: 448 + i * 48, w: 280, h: 42 }));
+  return bs;
+}
+/** Os itens que a fase deixou: uma linha de texto e os ícones, com a moldura da raridade. */
+function desenharAchados(r, y) {
+  const n = r.itens.length;
+  let txt = n ? `${n} ${n > 1 ? 'itens foram' : 'item foi'} para a mochila` : 'Nenhum item desta vez.';
+  if (r.bau && r.itens.includes(r.bau)) txt += ` · baú: ${nomeItem(r.bau)}`;
+  y = escreverLinhas([[txt, n ? UI.texto : UI.fraco]], y);
+  const extra = [];
+  if (r.perdidos) extra.push(`${r.perdidos} não ${r.perdidos > 1 ? 'couberam' : 'coube'} na mochila cheia`);
+  if (r.noChao) extra.push(`${r.noChao} ficou no chão`);
+  if (extra.length) y = escreverLinhas([[extra.join(' · ') + '.', UI.ruim]], y);
+  const mostra = r.itens.slice(0, 8), lw = mostra.length * 38 - 4;
+  mostra.forEach((it, i) => {
+    const x = W / 2 - lw / 2 + i * 38;
+    caixa(x, y + 2, 34, 34, UI.fundo, raridade(it).cor);
+    ctx.drawImage(iconeDe(it), x + 1, y + 3, 32, 32);
+  });
+  if (r.itens.length > 8) escrever(`+${r.itens.length - 8}`, W / 2 + lw / 2 + 6, y + 14, UI.texto);
+  return y + (mostra.length ? 40 : 0);
 }
 function desenharFiguras() {
   ctx.fillStyle = hexa('grama', 1); ctx.fillRect(0, 0, W, H);
@@ -1919,6 +2122,10 @@ const scenes = {
     update(dt) { atualizarEvolucao(dt); },
     draw() { desenharEvolucao(); },
   },
+  itens: {
+    update(dt) { atualizarItensTela(dt); },
+    draw() { desenharItensTela(); },
+  },
   play: {
     update(dt) {
       if (state.pedirPausa) { state.pedirPausa = false; irPara('pause'); return; }
@@ -1963,6 +2170,7 @@ const scenes = {
       if (telaT < 0.6) return;
       const b = toqueEm(BOTOES_OVER);
       if (b === 'denovo' || pressed('KeyR') || pressed('Enter')) jogarFase(state.fase);
+      else if (b === 'itens' || pressed('KeyI')) { faseSel = state.fase; abrirItens('over'); }
       else if (b === 'evoluir' || pressed('KeyE') || pressed('KeyH')) { faseSel = state.fase; irPara('evolucao'); }
       else if (b === 'mapa' || pressed('Escape')) { faseSel = state.fase; irPara('mapa'); }
     },
@@ -1970,14 +2178,15 @@ const scenes = {
       const r = encerrarFase();
       desenharJogo();
       telaEscura(0.8);
-      escrever('O PORTÃO CAIU', W / 2, 96, UI.ruim, { alinhar: 'c', escala: 3 });
-      escrever(`Fase ${state.fase + 1}: ${MAPA.def.nome}`, W / 2, 132, UI.texto, { alinhar: 'c', escala: 2 });
+      escrever('O PORTÃO CAIU', W / 2, 84, UI.ruim, { alinhar: 'c', escala: 3 });
+      escrever(`Fase ${state.fase + 1}: ${MAPA.def.nome}`, W / 2, 120, UI.texto, { alinhar: 'c', escala: 2 });
       const linhas = [[r.semFim ? `O modo sem fim acabou na onda ${state.onda}. Recorde: onda ${perfil.recordes[state.fase]}.` : 'As vidas acabaram.', UI.texto]];
-      escreverLinhas(linhas.concat(linhasExperiencia(r), [[linhaStats(), UI.fraco]]), 168);
+      desenharAchados(r, escreverLinhas(linhas.concat(linhasExperiencia(r), [[linhaStats(), UI.fraco]]), 156) + 4);
       if (telaT > 0.6) {
         botaoTela(BOTOES_OVER[0], 'Tentar de novo', true);
-        botaoTela(BOTOES_OVER[1], 'Evoluir herói', temPendencia(perfil));
-        botaoTela(BOTOES_OVER[2], 'Mapa das fases');
+        botaoTela(BOTOES_OVER[1], 'Evoluir', temPendencia(perfil));
+        botaoTela(BOTOES_OVER[2], `Itens ${perfil.mochila.length}`, temItemNovo(perfil));
+        botaoTela(BOTOES_OVER[3], 'Mapa das fases');
       }
     },
   },
@@ -1987,6 +2196,7 @@ const scenes = {
       if (telaT < 0.6) return;
       const b = toqueEm(botoesResultado()), prox = state.fase + 1, temProx = prox < TABELAS.FASES.length;
       if (b === 'evoluir' || pressed('KeyE') || pressed('KeyH')) { faseSel = temProx ? prox : state.fase; irPara('evolucao'); }
+      else if (b === 'itens' || pressed('KeyI')) { faseSel = temProx ? prox : state.fase; abrirItens('results'); }
       else if ((b === 'proxima' || pressed('Enter')) && temProx) jogarFase(prox);
       else if (b === 'mapa' || pressed('Escape') || pressed('Enter')) { faseSel = temProx ? prox : state.fase; irPara('mapa'); }
       else if (b === 'semfim' || pressed('KeyS')) { continuarSemFim(); irPara('play'); }
@@ -1995,18 +2205,19 @@ const scenes = {
       const r = encerrarFase(), t = clock.now();
       desenharJogo();
       telaEscura(0.8);
-      escrever('VITÓRIA!', W / 2, 60, UI.ouro, { alinhar: 'c', escala: 3 });
-      escrever(`Fase ${state.fase + 1}: ${MAPA.def.nome}`, W / 2, 96, UI.texto, { alinhar: 'c', escala: 2 });
+      escrever('VITÓRIA!', W / 2, 40, UI.ouro, { alinhar: 'c', escala: 3 });
+      escrever(`Fase ${state.fase + 1}: ${MAPA.def.nome}`, W / 2, 72, UI.texto, { alinhar: 'c', escala: 2 });
       for (let k = 0; k < 3; k++) { // as estrelas acendem uma por uma
         const cheia = k < r.estrelas && telaT > 0.25 + k * 0.3;
-        estrelaPx(W / 2 - 60 + k * 46, 122 - (cheia && Math.floor(t * 2 + k) % 4 === 0 ? 1 : 0), cheia, 4);
+        estrelaPx(W / 2 - 60 + k * 46, 94 - (cheia && Math.floor(t * 2 + k) % 4 === 0 ? 1 : 0), cheia, 4);
       }
       const linhas = [[state.gained, UI.texto], [`Vidas que sobraram: ${state.vidas} de ${tune.vidas_iniciais}`, UI.fraco]];
-      escreverLinhas(linhas.concat(linhasExperiencia(r), [[linhaStats(), UI.fraco]]), 168);
+      desenharAchados(r, escreverLinhas(linhas.concat(linhasExperiencia(r), [[linhaStats(), UI.fraco]]), 132) + 4);
       if (telaT > 0.6) {
         const bs = botoesResultado();
         for (const b of bs) {
-          if (b.id === 'evoluir') botaoTela(b, 'Evoluir herói', temPendencia(perfil));
+          if (b.id === 'evoluir') botaoTela(b, 'Evoluir', temPendencia(perfil));
+          else if (b.id === 'itens') botaoTela(b, `Itens ${perfil.mochila.length}`, temItemNovo(perfil));
           else if (b.id === 'proxima') botaoTela(b, `Próxima: ${TABELAS.FASES[state.fase + 1].nome}`, !temPendencia(perfil));
           else if (b.id === 'mapa') botaoTela(b, 'Mapa das fases');
           else botaoTela(b, 'Seguir sem fim');
@@ -2055,7 +2266,7 @@ window.game = {
 if (params.get('novo') === '1') apagarPerfil();
 let perfilSalvo = lerPerfil();
 perfil = perfilSalvo || perfilNovo('humano');
-if (['nivel', 'raca', 'oficio', 'classe', 'abertas'].some(k => params.has(k))) {
+if (['nivel', 'raca', 'oficio', 'classe', 'abertas', 'itens'].some(k => params.has(k))) {
   perfilDemo = true;
   const p = perfilNovo(params.get('raca') || 'humano'), L = TABELAS.HEROI.niveis;
   const nv = limitar(Math.floor(Number(params.get('nivel')) || 1), 1, L.length);
@@ -2065,6 +2276,12 @@ if (['nivel', 'raca', 'oficio', 'classe', 'abertas'].some(k => params.has(k))) {
   for (let i = 0; pontosLivres(p) > 2; i++) { const a = ATRIBUTOS[i % ATRIBUTOS.length]; if (p[a] < TABELAS.HEROI.atributo_max) p[a]++; else if (i > 99) break; }
   const ab = limitar(Math.floor(Number(params.get('abertas')) || 1), 1, TABELAS.FASES.length);
   for (let i = 0; i < ab - 1; i++) p.estrelas[i] = i % 3 === 1 ? 2 : 3;
+  if (params.has('itens')) { // ?itens=N: um item de cada encaixe equipado e N na mochila (sorteio fixo)
+    seed = 4242;
+    const nI = limitar(Math.floor(Number(params.get('itens')) || 0), 0, tune.mochila_max);
+    SLOTS.forEach((sl, i) => { const it = gerarItem([2, 1, 3, 0, 2][i], ab, sl); it.id = p.itemSeq++; it.novo = false; p.equip[sl] = it; });
+    for (let i = 0; i < nI; i++) { const it = gerarItem(0, ab - 1); it.id = p.itemSeq++; it.novo = i < 3; p.mochila.push(it); }
+  }
   perfil = perfilSalvo = p;
 }
 let heroiCriado = !!perfilSalvo;
@@ -2072,6 +2289,7 @@ faseSel = faseInicial();
 const faseUrl = Math.floor(Number(params.get('fase')) || 0);
 reset(faseUrl >= 1 ? faseUrl - 1 : faseSel);
 scene = params.get('scene') || 'title';
+if (scene === 'itens') iniciarPosItens();
 if (scene === 'results' || scene === 'over') { // a tela do fim aberta direto: nada vai para o herói guardado
   perfilDemo = true; state.fim = scene === 'results' ? 'vitoria' : 'derrota';
 }

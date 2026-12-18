@@ -1422,7 +1422,7 @@ function dicaAtual() {
     if (s.onda === 0) {
       if (s.fase === 0 && s.torres.length === 0) return toque ? 'Toque numa casa para ver o caminho novo. Toque de novo para erguer.'
         : 'Clique numa casa para erguer a torre escolhida embaixo.';
-      if (s.fase === 0 && !s.andou) return toque ? 'Arraste o controle redondo, à esquerda, para andar com o herói.'
+      if (s.fase === 0 && !s.andou) return toque ? 'Arraste o controle à direita para andar com o herói.'
         : 'Ande com o herói pelas setas ou WASD. Ele ataca sozinho.';
       if (s.fase === 0 && s.torres.length < 5) return 'A trilha desvia das torres. Faça um caminho longo, em zigue-zague.';
       if (MAPA.portais.length > 1 && s.torres.length < 4) return 'Dois portais: os inimigos vêm pelos dois lados.';

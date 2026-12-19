@@ -31,6 +31,11 @@ const RAMPAS = {
   cobre: ['#6e3418', '#a85a2a', '#d88a48', '#f4bc7c'],
   ogro: ['#3a2a30', '#5e4248', '#86646a', '#b08c8c', '#d4b4ac'],
   ui: ['#140f1c', '#221a2e', '#34283f', '#4d3d5a', '#6e5a7e'],
+  escama: ['#4d1539', '#9a253d', '#da3f3a', '#ff8050', '#ffd379'],
+  raposa: ['#551e2c', '#a13b2e', '#df6329', '#ffa446', '#ffe5b4'],
+  folha: ['#153242', '#18604a', '#428947', '#91c444', '#dafa7c'],
+  mare: ['#163163', '#13628a', '#189da8', '#54e4cf', '#c2fff2'],
+  liga: ['#191734', '#413049', '#8a4750', '#d67a40', '#ffd679'],
 };
 const PALETA = [null];
 const COR = {};
@@ -485,6 +490,11 @@ const RACA_ARTE = {
   elfo: { dy: -1, larg: 5, pele: 'pele', tom: 3 },
   gnomo: { dy: 3, larg: 5, pele: 'pele', tom: 3 },
   meioorc: { dy: -1, larg: 7, pele: 'oliva', tom: 3 },
+  dracano: { dy: -1, larg: 7, pele: 'escama', tom: 2 },
+  vulpino: { dy: 1, larg: 5, pele: 'raposa', tom: 3 },
+  silvano: { dy: -1, larg: 5, pele: 'folha', tom: 3 },
+  nereida: { dy: 0, larg: 6, pele: 'mare', tom: 3 },
+  forjado: { dy: 1, larg: 7, pele: 'liga', tom: 2 },
 };
 const ROUPA_GUERRA = { guerreiro: ['verm', 1], patrulheiro: ['musgo', 3], mago: ['gelo', 0], clerigo: ['osso', 2] };
 const ROUPA_OBRA = { pedreiro: ['terra', 2], engenheiro: ['pedra', 2], arquiteto: ['roxo', 2] };
@@ -493,18 +503,29 @@ const CAPA_GUERRA = { guerreiro: ['verm1', 'verm0'], patrulheiro: ['musgo2', 'mu
 // roupa, as botas, o amuleto no peito e a arma com o metal da raridade (cinza, verde, azul, roxo).
 /** A rampa da paleta de uma raridade, e um tom dela que exista em toda rampa. */
 function rampaItem(r) { const R = TABELAS.ITENS.raridades[r] || TABELAS.ITENS.raridades[0]; return R.rampa; }
+/** A peça tradicional usa a raridade. Nas demais, o tecido ou o metal identifica a família. */
+function rampaEquipamento(slot, it) {
+  const I = TABELAS.ITENS, modelo = I.slots[slot].bases[it.base];
+  return modelo?.rampa || I.conjuntos[modelo?.conjunto]?.rampa || rampaItem(it.r);
+}
 function tomItem(rampa, n) { return rampa + Math.max(0, Math.min(n, RAMPAS[rampa].length - 1)); }
 function corpoItem(s, it, y, larg) {
-  const M = rampaItem(it.r);
+  const M = rampaEquipamento('armadura', it);
   if (it.base === 'gibao') { // gibão acolchoado, com as costuras
     bola(s, 16, 18.5 + y, larg - 0.5, 4, M, 1);
     s.lin(16, 15 + y, 16, 22 + y, tomItem(M, 0));
     for (const [a, b] of [[14, 17], [18, 17], [14, 20], [18, 20]]) s.px(a, b + y, tomItem(M, 2));
-  } else if (it.base === 'malha') { // cota de malha: a trama em xadrez
+  } else if (it.base === 'malha' || it.base === 'carvao' || it.base === 'couraca') { // cota de malha
     bola(s, 16, 18.5 + y, larg - 0.5, 4, M, 2, false);
     const base = idxCor(tomItem(M, 2));
     for (let yy = 13; yy <= 24; yy++) for (let xx = 8; xx <= 24; xx++)
       if ((xx + yy) % 2 === 0 && s.pega(xx, yy + y) === base) s.px(xx, yy + y, tomItem(M, 1));
+  } else if (it.base === 'veu' || it.base === 'escamas' || it.base === 'casca') {
+    bola(s, 16, 18 + y, larg - 0.5, 4, M, 2);
+    for (const d of [-1, 1]) {
+      s.lin(16 + d * 5, 15 + y, 16, 20 + y, M + '0');
+      s.lin(16 + d * 4, 15 + y, 16, 19 + y, M + '4');
+    }
   } else { // peitoral de placas, com as ombreiras
     bola(s, 16, 18 + y, larg - 1, 3.8, M, 3);
     bola(s, 11.5, 15 + y, 2.6, 2, M, 3); bola(s, 20.5, 15 + y, 2.6, 2, M, 3);
@@ -514,57 +535,125 @@ function corpoItem(s, it, y, larg) {
   else if (it.r >= 2) s.px(16, 17 + y, 'ouro3');
 }
 function amuletoItem(s, it, y) {
-  const M = rampaItem(it.r);
+  const M = rampaEquipamento('amuleto', it);
   s.px(14, 15 + y, 'ouro2'); s.px(15, 16 + y, 'ouro2'); s.px(17, 16 + y, 'ouro2'); s.px(18, 15 + y, 'ouro2');
   s.px(16, 17 + y, tomItem(M, 3)); s.px(16, 18 + y, tomItem(M, 2));
   if (it.r >= 2) { s.px(15, 17 + y, tomItem(M, 2)); s.px(17, 17 + y, tomItem(M, 2)); }
 }
 /** O ícone de um item, 16×16 (a tela desenha em 2× ou 3×). A arma segue a classe do herói. */
 const _iconesItem = {};
+// O mesmo brasão marca todas as peças de uma família, mesmo com raridades diferentes.
+const BRASOES_ITEM = {
+  bosque:   ['....333','..34432','.343332','343332.','3332...','322....','2......'],
+  brasa:    ['...3...','..33...','.343.3.','3343323','3344322','.34432.','..233..'],
+  mare:     ['.......','..3333.','.334433','333..33','33.2...','4443334','.23332.'],
+  forja:    ['.......','...4444','4333333','.333332','...32..','..3332.','.433332'],
+  lua:      ['..344..','.343...','343....','443...4','343..3.','.34333.','..333..'],
+  reliquia: ['...4...','4..3..4','33.3.33','3333333','.23232.','.44444.','.......'],
+};
+function marcaItem(m) {
+  const id = m.chefe ? 'reliquia' : m.conjunto;
+  if (!id) return null;
+  if (!_iconesItem[id]) {
+    const s = new Spr(9, 9), rampa = m.chefe ? 'ouro' : TABELAS.ITENS.conjuntos[id].rampa;
+    BRASOES_ITEM[id].forEach((linha, y) => {
+      for (let x = 0; x < linha.length; x++) if (linha[x] !== '.') s.px(x+1, y+1, rampa+linha[x]);
+    });
+    _iconesItem[id] = s.contorno().canvas();
+  }
+  return _iconesItem[id];
+}
+// Os números são os cinco tons do material. Ouro em relevo, sombra fria e reflexos no alto à esquerda.
+function iconeForjado(s, slot, base, M, guerra, reliquia) {
+  const tintas = { A:'ouro3', B:'ouro2', C:'ouro0', D:'contorno0', I:'osso3', T:'terra2', V:'verm2' };
+  const desenhar = (x,y,linhas) => linhas.forEach((linha,j) => {
+    for (let i=0;i<linha.length;i++) {
+      const k=linha[i];
+      if (k!=='.') s.px(x+i,y+j,tintas[k] || tomItem(M,+k));
+    }
+  });
+  if (slot==='arma') {
+    if (guerra==='patrulheiro') {
+      s.lin(2,3,12,13,'osso1');
+      desenhar(1,1,['.A4321........','..1133321.....','.....11432.IAA','.......1AAAI3.','........BA43..',
+        '........A131..','.......T.BB21.','......T...B21.','.....T....131.','....T......32.','..BT.......31.','..AB.......A..','.21.......B...']);
+    } else {
+      s.lin(2,13,11,4,'terra3'); s.lin(3,13,12,4,'terra1');
+      desenhar(1,12,['.A.','A2B','.B.']);
+      if (guerra==='mago') {
+        desenhar(6,1,['....4....','...343..A','..3I432.B','A.43221.B','B.32211B.','B..211B..','.ABBBB...','..C3C....','.AA......']);
+      } else if (guerra==='clerigo') {
+        desenhar(5,1,['.....A....','..A.343.A.','..3444321.','.3I3A3321.','A343AB321B','.23ABBB11.','.A221211..','..AB11.B..','..CAB.....']);
+      } else if (guerra==='guerreiro') {
+        s.lin(5,10,13,2,tomItem(M,4)); s.lin(6,10,14,2,M+'3'); s.lin(7,10,14,3,M+'1');
+        if (reliquia || base==='bigorna' || base==='pesada') s.lin(4,10,11,3,M+'3');
+        if (reliquia) for (const a of [8,10,12]) s.px(a,13-a,M+'4');
+        desenhar(2,7,['A....','AB...','.AAB..','..B4B.A','...BAB.','....BA.']);
+      } else {
+        desenhar(5,1,['..A3......','.A432.....','A4321B....','B321AA2...','.21AA432..','..BA43221.','...B3221B.','....221B..','.....1B...']);
+      }
+    }
+    if (reliquia) desenhar(2,2,['.4.','434','.4.']);
+    if (base==='leve') desenhar(1,9,['I...','II..','.IA.']);
+    if (base==='pesada') desenhar(1,11,['.A..','A32.','321C','.11.']);
+  } else if (slot==='elmo') {
+    if (base==='galhada' || base==='diadema') {
+      if (base==='galhada') desenhar(1,1,['..I........I..','I.A........A.I','A.A........A.A','B.A..4..4..A.B','.AA..3..3..AA.','..BA.2..2.AB..','...CB....BC...']);
+      else desenhar(1,3,['......44......','.4...3433...4.','43.4.3221.4.43','33.33321233.32','.333221112322.']);
+      desenhar(2,7,['A....AA....A','3AB.A43A.BA3','14AA4332AA21','123B3321B221','.B12B21B11B.','..BBBBBBBB..','.....BB.....']);
+    } else if (base.startsWith('capuz')) {
+      desenhar(2,2,['....33221...','..34333221..','.3433222221.','.4332111121.','3332AAAA1121','332B0000B321',
+        '321D....D231','32DD....DD21','32D......D11','321......211','1231....2211','.1121..1111.']);
+      if (base==='capuzBosque') desenhar(9,1,['....4','..443','.4321','4321.','2....']);
+      if (base==='capuzLua') desenhar(6,4,['.A.','ABA','.B.']);
+    } else {
+      if (base==='crista') desenhar(2,1,['...A443211','..AA333221','..A332..21','.B22......']);
+      desenhar(2,4,['...443321...','..43332221..','.433B332121.','3322B2211121','3AABBBAABB21',
+        '21DDD33DDD11','22DDDA2DDD11','232211221211','.2331131121.','.1121111111.','..11....11..']);
+      if (base==='viseira') desenhar(5,11,['A10101','310101','210101','111111']);
+      if (base==='chifres') desenhar(1,2,['I............I','IA..........AI','IA..........AI','.IAB......BAI.','..IA2....2AI..']);
+    }
+  } else if (slot==='armadura') {
+    desenhar(1,2,['..431....321..','.433410012321.','43332AAAA22221','332A31AB12B221','21A33211222B11',
+      '..2433222221..','..1322112111..','...22100111...','...23211221...','...CCABBBCC...','...22CABC11...','...32111121...']);
+    if (base==='escamas' || base==='casca' || base==='veu') {
+      desenhar(3,8,['.341..321.','.13211211.','..132211..','.2CCABCC1.','.43AB1211.','4321..2221','211....111']);
+      if (base==='veu') desenhar(1,1,['...3......2...','..331....21...','.33221..2111..']);
+    }
+    if (base==='carvao' || base==='couraca' || base==='malha') desenhar(4,7,['32122121','23212111','12121121']);
+    if (base==='gibao') desenhar(4,5,['33312321','23B121B1','32112121','22B121B1','12112111','21B121B1']);
+    if (reliquia) desenhar(1,1,['.3..........3.','A32.3....3.231','43222A..A22221','B3211B44B2111B','.111A4332B111.','....B3221B....','.....B21B.....','......BB......']);
+  } else if (slot==='botas') {
+    desenhar(3,2,['44433321...','33322211...','.BBAABB....','.32B211....','.332211....','.332211....',
+      '.321221....','.2212221...','.ABBB11231.','.3321113321','.2221122211','.11..111111']);
+    if (base==='plumas') desenhar(1,3,['I....','IA3..','.IA32','I.I32','.IA32','..IB1']);
+    if (base==='seda') desenhar(4,4,['A...A','.I.I.','..I..','.I.I.','A...A']);
+    if (base==='ferro') desenhar(8,8,['42...','421..','34432','.3211']);
+    if (base.startsWith('grevas')) desenhar(4,5,['433321','121112','A43321','1A2112','..B21.']);
+    if (base==='espuma' || base==='sombra') desenhar(2,1,['..4....4.','.444.4433','433443332','332232221']);
+  } else {
+    anel(s,8,6,5.5,4.5,'ouro1');
+    desenhar(3,2,['...AAAA...','.AA....BB.','A........B','A........B']);
+    if (base==='olhoHidra') desenhar(1,6,['......A.......','..A.A343A..A..','.34A344332B32.','A3434ID233321B',
+      'B23343DD33211B','.B2321D22211B.','..1122221111..','....BB11BB....','......BB......']);
+    else if (base==='crescente') desenhar(4,6,['...AB...','..4432..','.43.....','342.....','431....4','432...32','34322221','.332221.','..2211..']);
+    else if (base==='engrenagem') desenhar(3,5,['....33....','.4.4332.3.','.34433321.','..43..21..','A432..211B','..321121..','.23222111.','.2.2211.1.','....11....']);
+    else if (base==='semente') desenhar(4,6,['...A...4','...B.443','...34321','..34432.','.34I321.','.343211.','.33221..','..221...','...1....']);
+    else if (base==='rubi' || base==='talisma') desenhar(4,6,['...AA...','..A43B..','.A4432B.','A4I4322B','B333221B','.B3221B.','..B21B..','...BB...']);
+    else if (base==='pingente') desenhar(4,6,['...AB...','...A3...','..A431..','.A44321.','A433221B','.B3221B.','..B11B..','...BB...']);
+    else {
+      s.elip(8,10.5,4.1,4.1,'ouro2');
+      bola(s,8,10.5,3.3,3.3,M,3);
+      s.px(6,9,'ouro4');
+    }
+  }
+}
 function iconeItem(slot, base, r, guerra) {
   const chave = [slot, base, r, slot === 'arma' ? guerra || '' : ''].join('|');
   if (_iconesItem[chave]) return _iconesItem[chave];
-  const s = new Spr(16, 16), M = rampaItem(r), t = n => tomItem(M, n);
-  if (slot === 'arma') {
-    if (guerra === 'patrulheiro') {
-      s.lin(4, 2, 9, 4, t(2)); s.lin(9, 4, 12, 9, t(2)); s.lin(12, 9, 13, 14, t(2)); s.lin(4, 3, 13, 13, 'osso2');
-      s.lin(3, 13, 12, 4, 'terra3'); s.px(12, 4, 'pedra4'); s.px(13, 3, 'pedra4');
-    } else if (guerra === 'mago') {
-      s.lin(3, 14, 11, 6, 'terra2'); s.lin(4, 14, 12, 6, 'terra1'); bola(s, 12.5, 4, 2.6, 2.6, M, 3);
-    } else if (guerra === 'clerigo') {
-      s.lin(3, 14, 9, 8, 'terra2'); s.lin(4, 14, 10, 8, 'terra1'); bola(s, 11, 6, 3.2, 3.2, M, 3);
-      s.px(11, 2, t(3)); s.px(14, 6, t(3)); s.px(8, 5, t(3));
-    } else if (guerra === 'guerreiro') {
-      const larga = base === 'pesada' ? 1 : 0;
-      s.lin(5, 11, 13, 3, t(4)); s.lin(6, 11, 14, 3, t(3)); if (larga) s.lin(5, 10, 12, 3, t(3));
-      s.lin(3, 9, 7, 13, 'ouro2'); s.lin(2, 14, 4, 12, 'terra1');
-    } else { // o martelo, antes da classe
-      s.lin(3, 14, 10, 7, 'terra2'); s.lin(4, 14, 11, 7, 'terra1');
-      s.poli([[7, 3], [11, 1], [15, 6], [11, 8]], t(3)); s.lin(11, 8, 15, 6, t(1));
-    }
-  } else if (slot === 'elmo') {
-    if (base === 'capuz') { cupula(s, 8, 10, 6, 7, M, 1); s.ret(2, 9, 3, 6, t(0)); s.ret(11, 9, 3, 6, t(0)); s.ret(5, 10, 6, 1, t(0)); }
-    else {
-      cupula(s, 8, 11, 6, 7, M, 2); s.ret(2, 10, 13, 2, t(1)); s.ret(8, 10, 1, 5, t(1));
-      if (base === 'chifres') { s.lin(3, 7, 1, 2, 'osso3'); s.lin(4, 7, 2, 2, 'osso2'); s.lin(12, 7, 14, 2, 'osso3'); s.lin(13, 7, 15, 2, 'osso2'); }
-    }
-  } else if (slot === 'armadura') {
-    s.poli([[2, 3], [6, 2], [10, 2], [14, 3], [14, 8], [12, 8], [12, 14], [4, 14], [4, 8], [2, 8]], t(2));
-    s.ret(6, 2, 4, 2, t(0)); s.lin(8, 4, 8, 13, t(1));
-    if (base === 'malha') for (let yy = 4; yy < 14; yy++) for (let xx = 3; xx < 14; xx++) if ((xx + yy) % 2 === 0 && s.pega(xx, yy) === idxCor(t(2))) s.px(xx, yy, t(1));
-    if (base === 'peitoral') { bola(s, 4, 4, 2.5, 2, M, 3); bola(s, 12, 4, 2.5, 2, M, 3); s.ret(5, 7, 6, 1, t(3)); }
-    if (base === 'gibao') { s.px(6, 7, t(3)); s.px(10, 7, t(3)); s.px(6, 11, t(3)); s.px(10, 11, t(3)); }
-  } else if (slot === 'botas') {
-    s.ret(5, 2, 5, 10, t(2)); s.ret(5, 10, 9, 4, t(2)); s.ret(5, 13, 9, 1, t(0)); s.ret(5, 2, 5, 1, t(3));
-    if (base !== 'botas') { s.ret(9, 2, 1, 10, t(1)); s.px(6, 6, t(3)); }
-    if (base === 'grevas') s.ret(5, 5, 5, 2, t(3));
-  } else { // amuleto, talismã, pingente
-    anel(s, 8, 6, 4.5, 4.5, 'ouro2');
-    if (base === 'talisma') s.poli([[8, 8], [12, 12], [8, 16], [4, 12]], t(3));
-    else bola(s, 8, 12, 3, 3, M, 3);
-    s.px(8, 11, 'ouro4');
-  }
-  if (r >= 3) { s.px(1, 1, tomItem(M, 4)); s.px(14, 14, tomItem(M, 4)); }
+  const s = new Spr(16, 16), modelo = TABELAS.ITENS.slots[slot].bases[base];
+  iconeForjado(s, slot, base, rampaEquipamento(slot, {base, r}), guerra, !!modelo?.chefe);
+  if (r >= 3) { s.px(1, 1, tomItem(rampaItem(r), 4)); s.px(14, 14, tomItem(rampaItem(r), 4)); }
   return (_iconesItem[chave] = s.contorno().canvas('n'));
 }
 

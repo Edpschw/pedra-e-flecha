@@ -66,30 +66,147 @@
     selo(s, x - 2, y - 2, rampa, ['.10.', '1320', '1220', '.10.']);
   }
 
-  function cabeca(s, L, y, pisca) {
-    const r = L.raca, c = L.construcao, g = L.guerra, elmo = L.eq.elmo;
-    const pele = r === 'meioorc' ? 'oliva' : 'pele';
-    const alto = L.nivel >= 5, olhos = pisca ? '012t222t1' : '012#322#1';
-    if (r === 'elfo') selo(s, 9, y + 8, 'ouro', ['.231', '.321', '.221', '1221', '120.', '12..', '21..', '2...', '1...']);
-    if (r === 'meioorc') selo(s, 10, y + 10, pele, ['.112223331.', '122#2322#21', pisca ? '12222322221' : '122#2322#21', '.212333221.', '.22W000W21.', '..1222221..', '...00000...']);
-    else {
-      selo(s, 12, y + 9, pele, ['012222221', '012333321', olhos, pisca ? '012333331' : '012#333#1', '.1223222.', '..11221..']);
-      if (r === 'humano') selo(s, 11, y + 10, 'terra', ['12.......', '01.......', '01.......', '.012....1', '..1210011', '...01110.']);
-      if (r === 'anao') selo(s, 11, y + 12, 'laranja', ['11........1', '021.1331132', '.2132122110', '.121010110.', '..2112211..', '..11A1A01..', '...20.10...']);
+  // A cauda, a asa e as mechas respondem à passada mesmo quando elmo e capa cobrem a roupa.
+  function costasRaca(s, r, y, gesto) {
+    if (r === 'dracano') {
+      selo(s, 1, 9+y+gesto, 'escama', [
+        'B.........', '432.......', '.23321....', '.2123321..', '..21A3321.', '..2A122321',
+        '..211A1221', '.221112121', '.21..12211', 'A....12.11', '.....A....',
+      ]);
+      s.lin(4, 14+y+gesto, 10, 18+y, 'escama1');
+    } else if (r === 'vulpino') {
+      selo(s, 1, 13+gesto, 'raposa', [
+        '.W........', '.WW.......', '.WW4......', 'WWWW4.....', 'WW4W42....', '4424332...',
+        '23233321..', '132232221.', '.12222221.', '.122222221', '..11222221', '...0111121', '.....00011',
+      ]);
+    } else if (r === 'nereida') {
+      selo(s, 2, y+10+gesto, 'mare', [
+        '.......332', '......3432', '.....34321', '.....43211', '....34321.', '....3321..',
+        '...43321..', '...33211..', '...3211...', '....211...', '.43.221...', '43..321...',
+        '3..3321...', '233321....', '.2111.....',
+      ]);
+    } else if (r === 'forjado') {
+      // Chaminé rivetada e escórias incandescentes.
+      selo(s, 4, 8+y, 'liga', ['33332','40VV1','23321','.321.','.321.','.321.','.321.','43A32','32012','23221']);
+      s.px(5+gesto, 4+y-gesto, 'ouro3'); s.ret(6-gesto, 6+y-gesto, 1, 2, 'escama3');
+    }
+  }
+
+  // As feições ficam abaixo da aba do elmo. A gema e os óculos do engenheiro ficam acima.
+  function rosto(s, r, y, pisca, gesto, alto) {
+    if (r === 'dracano') {
+      selo(s, 3, y+4, 'ouro', ['4........','331......','.3321....','..233221.','....12110','......000']);
+      selo(s, 8, y+9, 'escama', [
+        '32.1223333221...', '.323321233321...', '12332001AA211...', pisca?'..121322112331..':'..121324#A2331..',
+        pisca?'.221221101233321':'.22122A#01233321', '21..1212333321#1', '....1211W0000W1.', '.....012222221..', '.......000000...',
+      ]);
+      if (alto) s.ret(7,y+7,1,2,'ouro4');
+    } else if (r === 'vulpino') {
+      const a = y+2+gesto;
+      selo(s, 6, a, 'raposa', ['0...............0','01.............10','022...........220','1242.........2421','12442.......24421','124421.....124421','122221.....122221','.1221.......1221.']);
+      selo(s, 9, y+9, 'raposa', [
+        '..13333333221.', '..23223333221.', '1223W332332W21', pisca?'12230032320021':'1223#W3232#W21',
+        pisca?'WW42443232444W':'WW42#43232#44W', '.WWWW432344WW.', '...WWWW##WW..', '.....44444...',
+      ]);
+    } else if (r === 'silvano') {
+      // Ramo bifurcado, brotos ao vento e máscara de casca.
+      selo(s, 3, y+4, 'folha', [
+        '...T.....', 'T..T.....', 'T..T.....', '.TTt.....', '...Tt....', '....TTt..', '.....tTTt',
+      ]);
+      selo(s, 6, y+3, 'folha', ['..43.', '.432.', '321..']);
+      selo(s, 1, y+4+gesto, 'folha', ['432.', '3321', '.121']);
+      selo(s, 6, y+9, 'folha', [
+        '.432.2322133331', '432323322T22331', '.12232200020001', '..12120C40T0C40',
+        '.32112033020330', '.21.12T121T121.', '...3212T11121..', '...21.21tTt1...', '......1..t.....',
+      ]);
+      if (pisca) s.ret(13, y+12, 7, 2, 'folha0');
+      if (alto) selo(s, 3, y+8, 'verm', ['.3.', '3B2', '.2.']);
+    } else if (r === 'nereida') {
+      selo(s, 4, y+7+gesto, 'mare', [
+        '4.......', '.432....', '.234322.', '..233432', '43223332', '..123432', '.342322.', '...212..',
+      ]);
+      selo(s, 10, y+9, 'mare', [
+        '32232343321','34234333432','23134343342',pisca?'32131134311':'3213#4343#4',pisca?'23133333334':'2313#3333#4',
+        '321.2344432','B31..22221.','W21........',
+      ]);
+      selo(s, 8, y+7, 'verm', ['..3..','3.2.3','.2W2.', '..2..']);
+    } else if (r === 'forjado') {
+      selo(s, 9, y+9, 'liga', [
+        '..14433333321','4323221111121','3210000000001',pisca?'2A00RRRRRRR01':'2A00R4CC44R01',
+        '2110000000001','.114330303021','...2310101021','....12222221.',
+      ]);
+      s.px(10, y+11, 'ouro4');
+    } else if (r === 'meioorc') {
+      selo(s, 7, y+9, 'oliva', [
+        '3..12222333321.', '23233222222221.', '.1221111232210.', pisca?'..122222323221.':'..1222#2322#21.',
+        '...122W23322W2.', '...122W10001W2.', '...112W22222W1.', '....112222221..', '.....0000000...',
+      ]);
+      s.px(9, y+13, 'ouro3');
+    } else {
+      selo(s, 12, y+9, 'pele', ['012222221', '012333321', pisca?'012t222t1':'012#322#1', pisca?'012333331':'012#333#1', '.1223222.', '..11221..']);
+      if (r === 'humano') selo(s, 11, y+10, 'terra', ['12.......', '01.......', '01.......', '.012....1', '..1210011', '...01110.']);
+      if (r === 'anao') selo(s, 10, y+12, 'laranja', ['21.........1', '321.13311321', '.21321221120', '.1210101101.', '..21122111..', '..11A1A01...', '...20.10....']);
+      if (r === 'elfo') {
+        selo(s, 8, y+10, 'ouro', ['.2331', '23221', '3221.', '2321.', '231..', '31...', '21...', 'A....']);
+        selo(s, 4, y+8, 'pele', ['3........','233......','.22333...','..2113332','....21122','......22B']);
+        selo(s, 6+gesto, y+16, 'ouro', ['.12.', '.21.', '.12.', '.A..', '23..', '1...']);
+      }
       if (r === 'gnomo') {
+        selo(s, 8, y+10, 'pele', ['3....','2332.', '.2122','..22B']);
         seloBarba(s, y);
-        s.ret(16, y + 12, 3, 2, 'cobre2'); s.px(16, y + 12, 'cobre3');
+        s.ret(16, y+12, 3, 2, 'cobre2'); s.px(16, y+12, 'cobre3');
       }
     }
-    if (r === 'elfo' || r === 'gnomo' || r === 'meioorc') {
-      const x = r === 'elfo' ? 6 : 8;
-      s.poli([[x, 9 + y], [13, 11 + y], [13, 15 + y]], pele + '2');
-      s.lin(x, 9 + y, 12, 11 + y, pele + '3');
-      s.px(11, y + 12, pele + '1'); s.px(11, y + 14, 'ouro3');
-    }
+  }
+  // As boinas dos aprendizes mantêm a faixa de obra entre os adornos de cada povo.
+  const boinas = {
+    humano: ['laranja', [
+      'F.............', 'IF..1221......', '.IF1233221....', '.2I33222221...',
+      '.12332222221..', '..1211111111..', '..1DDADDDDDD..', '.1233332222221',
+    ]],
+    anao: ['cobre', [
+      '......221.....','....233321....','...33222221...','..3222ABA221..',
+      '..322ACFCA21..','..2211ABA111..','.ADDDDDADDDDA.', '.233333222221.',
+    ]],
+    elfo: ['folha', [
+      '.....43.......','...4331.......','..432.....32..','.432..333321..',
+      '..2243322211..','...322222211..','...ADDDDDDDD..','..33333222211.',
+    ]],
+    gnomo: ['verm', [
+      '......WW......', '......23......', '.....2321.....', '....233221....', '....232221....',
+      '...23322221...', '...23222221...', '..2332222221..', '..2222222211..', '.WEEWWWWWEEEEW',
+    ]],
+    meioorc: ['verm', [
+      '.......23.....','......2332....','.....233221...','...23322221...',
+      '...23222111...', '..1111100001..', '..ADDDDDADDD1.', '.222221111110.',
+    ]],
+    dracano: ['escama', [
+      '....3...4.....','....32.43...B.', '...2333332.32.', '.423332233221.',
+      '.23222222321..','..2211111111..', '..ADDDDAADDD..', '..23333322211.',
+    ]],
+    vulpino: ['raposa', [
+      '......3.......','......22.3....','.....33332....','...23333221...',
+      '...332222221..','..3222222221..','..1222333221..','..1DAAAADDD1..',
+    ]],
+    silvano: ['folha', [
+      '........34....','.....43.32....','.....33222334.','...4433322232.',
+      '..4332323332..','..3232323221..','..12ADDDAD21..','..23233222321.',
+    ]],
+    nereida: ['mare', [
+      '....4.........','...43...43....','..432..432....','..34234322.32.',
+      '.43343212232..','.33222122121..','.222DAAWADD1..','.231123331221.',
+    ]],
+    forjado: ['liga', [
+      '.....44443....','....3222231...','...322333221..','..4312IFFF21..',
+      '..3212IFII21..','..3211222211..','.ADDDDDADDDDA.','.433333332222.',
+    ]],
+  };
+  function cabeca(s, L, y, pisca, gesto) {
+    const r = L.raca, c = L.construcao, g = L.guerra, elmo = L.eq.elmo;
+    const alto = L.nivel >= 5;
     if (elmo || g === 'guerreiro' || g === 'patrulheiro' || g === 'clerigo') {
-      const capuz = elmo ? elmo.base === 'capuz' : g === 'patrulheiro';
-      const mat = elmo ? rampaItem(elmo.r) : capuz ? 'grama' : g === 'clerigo' ? 'osso' : 'pedra';
+      const capuz = elmo ? elmo.base.startsWith('capuz') : g === 'patrulheiro';
+      const mat = elmo ? rampaEquipamento('elmo', elmo) : capuz ? 'grama' : g === 'clerigo' ? 'osso' : 'pedra';
       if (capuz) {
         selo(s, 9, y + 3, mat, [
           '..122221.....', '.133322221...', '12322233221..', '122233222321.', '012321111221.',
@@ -102,9 +219,12 @@
           '12332221A110', '11111DDD1110', '0A2222332221', '011......1..', '.11......0..',
         ]);
         if (g === 'clerigo' && !elmo) selo(s, 15, y + 4, mat, ['.A.', 'ABA', '.A.']);
-        if (elmo && elmo.base === 'chifres') {
-          selo(s, 7, y + 2, 'osso', ['3...............3', '32.............23', '231...........132', '.231.........132.', '..21.........12..']);
+        if (elmo?.base === 'chifres') {
+          selo(s, 7, Math.max(1, y+2), 'osso', ['3...............3', '32.............23', '231...........132', '.231.........132.', '..21.........12..']);
         }
+        if (elmo?.base === 'galhada') selo(s, 7, Math.max(1, y+2), mat, ['..B...........B..','B.3...........3.B','3.2...........2.3','.332.........233.','...32.......23...']);
+        if (elmo?.base === 'crista') selo(s, 8, Math.max(1, y+1), mat, ['..233332.','.23443221','232....21','21......1']);
+        if (elmo?.base === 'diadema') selo(s, 10, y+4, mat, ['4....4....4','34..434..43','.343343343.','..3224223..']);
         if (alto && !elmo && g === 'guerreiro') selo(s, 9, Math.max(1, y), 'verm', ['..233221.', '.23211121', '22....1A1', '1......A.']);
       }
       if (elmo && elmo.r >= 2) seloGema(s, 16, y + 6, elmo.r === 3 ? 'ouro' : 'gelo');
@@ -122,16 +242,15 @@
         '...333332....', '.234333222A..', '2333333222BA.', '12222222111A1', '.11111100000.', '..000000000..',
       ]);
     } else {
-      // O aprendiz leva uma pena presa à tira da boina. O capacete do mestre tem uma nervura metálica.
-      if (!c) selo(s, 8, y + 2, 'laranja', [
-        'F.............', 'IF..1221......', '.IF1233221....', '.2I33222221...',
-        '.12332222221..', '..1211111111..', '..1DDADDDDDD..', '.1233332222221', '..00000000000.',
-      ]);
-      else selo(s, 9, y + 3, c === 'engenheiro' ? 'cobre' : 'ouro', [
+      if (!c) {
+        const [mat, linhas] = boinas[r] || boinas.humano;
+        selo(s, 8, Math.max(1, y+10-linhas.length), mat, linhas);
+      } else selo(s, 9, y + 3, c === 'engenheiro' ? 'cobre' : 'ouro', [
         '.....132.....', '...1333211...', '..134232221..', '.13322322221.',
         '.13222322221.', '.12222322211.', '2333333333221', '1111111111110',
       ]);
     }
+    rosto(s, r, y, pisca, gesto, alto);
     if (c === 'engenheiro') seloOculos(s, y);
   }
   function seloBarba(s, y) {
@@ -146,11 +265,11 @@
 
   function ferramenta(s, L, y, q, atacar, obra) {
     const g = obra ? '' : L.guerra, arma = L.eq.arma;
-    const mat = arma ? rampaItem(arma.r) : g === 'mago' ? 'gelo' : g === 'clerigo' ? 'ouro' : 'pedra';
-    const mao = L.construcao === 'pedreiro' ? 'terra' : L.raca === 'meioorc' ? 'oliva' : 'pele';
+    const mat = arma ? rampaEquipamento('arma', arma) : g === 'mago' ? 'gelo' : g === 'clerigo' ? 'ouro' : 'pedra';
+    const mao = L.construcao === 'pedreiro' ? 'terra' : (RACA_ARTE[L.raca] || RACA_ARTE.humano).pele;
     const f = atacar + 1; // 0 em repouso, 1 a 4 no golpe
     const ax = [23, 22, 24, 24, 23][f], ay = 18 + Math.min(y, 2) + [ombro[q], -2, 0, 1, 0][f];
-    const pesada = arma && arma.base === 'pesada';
+    const pesada = arma && ['pesada', 'bigorna', 'presaDraco'].includes(arma.base);
     s.lin(20, 16 + y, ax, ay, 'terra0'); s.lin(20, 17 + y, ax, ay + 1, 'terra1');
     if (g === 'patrulheiro') {
       const arco = arma ? mat : 'terra', aberto = f === 1 || f === 2;
@@ -204,6 +323,7 @@
     const comCapa = n >= 4 && g, dourado = n >= 5;
     const y = R.dy + (ataque !== -1 ? [-1, 0, 1, 0][ataque] : parado ? (q === 1 ? -1 : 0) : (q % 4 === 2 ? -1 : 0));
     const vento = balanco[q] - (parado ? 0 : 2);
+    const gesto = ataque >= 0 ? [-1, -1, 1, 0][ataque] : parado ? [0, -1, 1][q] : ombro[q];
     if (comCapa) {
       const [pano, dobra] = CAPA_GUERRA[g];
       s.poli([[11, 14+y], [19, 16+y], [15, 26], [6+vento, 27], [9, 20+y]], pano);
@@ -213,7 +333,10 @@
     if (c === 'arquiteto') {
       s.lin(8, 10+y, 13, 23+y, 'gelo2'); s.lin(9, 10+y, 14, 23+y, 'gelo3'); s.ret(7, 9+y, 3, 2, 'osso3');
     }
-    passos(s, q, 16, 3, 28, 22 + R.dy, eq.botas ? rampaItem(eq.botas.r) : 'terra', eq.botas?.base, parado || ataque >= 0);
+    costasRaca(s, L.raca, y, gesto);
+    const bota = eq.botas?.base;
+    passos(s, q, 16, 3, 28, 22 + R.dy, eq.botas ? rampaEquipamento('botas', eq.botas) : 'terra',
+      bota?.startsWith('grevas') ? 'grevas' : bota, parado || ataque >= 0);
     bola(s, 16, 19+y, R.larg+1, 5.5, mat, tom);
     if (g === 'mago' || g === 'clerigo') {
       s.poli([[11, 18+y], [21, 18+y], [24, 26], [9, 26]], mat+tom);
@@ -231,14 +354,14 @@
     if (c === 'engenheiro') s.px(11, f, 'cobre3');
     if (c === 'pedreiro' && !g) selo(s, 5, 12+y, 'pedra', ['.444443.', '43333221', '32232221', '22222221', '11111110']);
     const br = 18+y-ombro[q];
-    ombreira(s, 10, br, eq.armadura ? rampaItem(eq.armadura.r) : comCapa ? 'pedra' : mat, dourado);
+    ombreira(s, 10, br, eq.armadura ? rampaEquipamento('armadura', eq.armadura) : comCapa ? 'pedra' : mat, dourado);
     braco(s, 9, br+3, c === 'pedreiro' ? 'terra' : R.pele);
     if (g === 'guerreiro') selo(s, 4, br-3, 'verm', [
       '..AAAAA..', 'AA33322AA', 'A322A221D', 'A22ABA21D', 'A2ABBBA1D', '.A21A11D.', '..A111D..', '...AAD...',
     ]);
-    cabeca(s, L, y, parado && q === 2);
+    cabeca(s, L, y, parado && q === 2, gesto);
     if (eq.amuleto) {
-      const gema = rampaItem(eq.amuleto.r);
+      const gema = rampaEquipamento('amuleto', eq.amuleto);
       amuletoItem(s, eq.amuleto, y+1);
       seloGema(s, 16, 18+y, gema);
       if (eq.amuleto.base === 'pingente') s.px(16, 20+y, gema+'2');
@@ -255,7 +378,8 @@
     const a = { raca: L.raca || 'humano', nivel: L.nivel || 1, guerra: L.guerra || '', construcao: L.construcao || '', eq: L.eq || {} };
     const chave = [a.raca, a.nivel, a.guerra, a.construcao, ...['elmo', 'armadura', 'botas', 'amuleto', 'arma'].map(k => a.eq[k] ? a.eq[k].base+a.eq[k].r : '')].join('|');
     if (!aparencias.has(chave)) {
-      if (aparencias.size >= 48) aparencias.delete(aparencias.keys().next().value);
+      // A prancha de teste exibe seis aparências de cada raça ao mesmo tempo.
+      if (aparencias.size >= 64) aparencias.delete(aparencias.keys().next().value);
       const ciclo = serie(8, q => fig(a, q));
       aparencias.set(chave, {
         ciclo, anda: [ciclo[0], ciclo[2], ciclo[4], ciclo[6]],
@@ -410,7 +534,8 @@
     if (f > 0) selo(s, 23, 11+y, 'gob', ['..3..','..3..','33C33','..3..','..3..']);
     return s;
   }
-  function morcego(s, q) {
+  function morcego(s, q, altura, f) {
+    if (f) q = [0,7,2,4,6][f];
     const y = [0,0,1,1,0,0,-1,-1][q], ponta = [2,4,9,15,19,16,10,6][q];
     for (const k of [-1,1]) {
       const u = k < 0 ? 15 : 16;
@@ -427,6 +552,287 @@
     ]);
     return s;
   }
+  // A passada do par traseiro antecede a dianteira. O casco fica no mesmo chão em todos os quadros.
+  function cascos(s,q,x1,x2,y,base,f) {
+    for (const [x,q0,t] of [[x1+3,2,1],[x2+3,4,1],[x1,6,2],[x2,0,2]]) {
+      const i = (q+q0)%8, k = balanco[i], ergue = f === 1 && x >= x2;
+      const j = x + (x < x2 ? -1 : 1) + k;
+      const px = x + k*2 + (ergue ? 5 : 0), py = base - elevacao[i] - (ergue ? 5 : 0);
+      const meio = Math.round((y+py)/2);
+      linGrossa(s,x,y,j,meio,'terra'+t,3);
+      linGrossa(s,j,meio,px,py,'terra'+t,2);
+      s.ret(px,py-1,3,2,'pelo0'); s.px(px,py-1,'pelo2');
+    }
+  }
+  function javali(s,q,y,f) {
+    const a = ombro[q], k = 16+y;
+    cascos(s,q,8,18,k+3,28,f);
+    selo(s,2,k-4+a,'terra',['.33..','3..3.','.323.','..122']);
+    bola(s,14,k+2,10,7,'cobre',1);
+    selo(s,6,k-10,'terra',[
+      '.........2.3.2..','.......3232321..','....3233323211..','...33232121110..',
+      '..322111110000..','.3210010012211..','12112212232322..','21221232222221..',
+    ]);
+    const x = [15,14,17,16,15][f], z = k + [a,1,-2,-1,0][f];
+    selo(s,x,z-8,'cobre',[
+      '.32.........2.', '.332......221.', '..1212221221..', '..1033222111..', '.13222332221..',
+      '133222010021..','1322111#B#121.', '12222110#02221','12222211223321', '12222W12100111',
+      '.1221W123RRRVr', '.1122WW1VrVRrr', '..112EW11RRRr.', '...011111110..', '.....00000....',
+    ]);
+    return s;
+  }
+  function lodo(s,q,y,f) {
+    const k = f ? [0,3,-4,-1,1][f] : balanco[q], x = 16 + (f === 2 ? 3 : ombro[q]);
+    const r = 10+k, h = 9-k;
+    bola(s,x,29-h,r,h,'folha',2);
+    s.elip(x-2,29-h,r-3,h-1,'folha3');
+    s.elip(x+3,25,r-4,3,'folha2');
+    s.elip(15,27,13,2,'folha1'); s.ret(5,26,6,1,'folha3');
+    const z = 18+k;
+    selo(s,x-4,z,'folha',['00...00','0#3.3#0','00...00','..000..','...1...']);
+    s.ret(x-6,z-3,3,2,'folha4'); s.px(x-3,z-4,'ouro4');
+    const p = 14-q;
+    bola(s,9,p,2,2,'folha',3); s.px(x+5,p-2,'folha4');
+    return s;
+  }
+  function sentinela(s,q,y,f) {
+    passos(s,q,15,4,28,21,'pedra','grevas');
+    s.ret(9,13+y,13,11,'pedra1');
+    s.ret(10,17+y,10,6,'roxo2');
+    const ponta = [3,2,13,17,8][f], punho = 23 + (f===2?2:0);
+    s.lin(21,27,punho+2,ponta+3,'terra1'); s.lin(22,27,punho+3,ponta+3,'terra3');
+    seloPonta(s,punho+2,ponta); braco(s,punho,17+y,'pedra');
+    selo(s,9,2+y,'pedra',[
+      '.....RVVRRRr..','....RRr...rRR.', '...222A222....','..2333B3221...', '.23333B32221..',
+      '233222A222211.', '333333A333331.', '11####A####01.', '21#IF#A#FI#01.', '122222A22211..',
+      '.12121A12101..', '.12121A12101..','..1111D1110...','....00000.....',
+    ]);
+    const x=3+ombro[q];
+    selo(s,x,13+y+(f?2:0),'pedra',[
+      '..333333333..','.3ABBBBBBBA2.','3A3322A2211A1','3A322ABA221A1','3A222AFA221A1','3A22ABFBA11A1',
+      '3A22AIFIA11A1','2A222AIA111A0','.A1221A1111A.','.1A111A111A0.','..1A11A11A0..','...0A1A1A0...',
+      '....0AAA0....','.....0A0.....','......0......',
+    ]);
+    return s;
+  }
+  function bruxa(s,q,y,f) {
+    const b=balanco[q], x=12+b;
+    s.poli([[13,14+y],[21,14+y],[25,27],[x-6,28]],'roxo1');
+    s.poli([[15,14+y],[18,19],[15,27],[x-5,27]],'roxo2');
+    s.lin(x-5,27,23,26,'verm3');
+    selo(s,9,10+y,'gob',[
+      '11W111111111...', '1WEM12222221...', 'WEMEW12##2#0...', 'WE.WE22B002221.',
+      'WE.WE1222122211','EM..W1200001...', 'E...E.12211....', '.....rRRRr.....',
+    ]);
+    selo(s,3,2+y,'roxo',[
+      '....2333321.........','...32.233221........','..32...232221.......','..1....2322221......',
+      '......23222221......','.....2322222111.....','....1RRRABARRRr1....','.333322211111122221.',
+      '32222222222222222211','011111111111111111110',
+    ]);
+    const k=[ombro[q],-4,-1,2,0][f];
+    s.lin(26,7+k,24,27+k,'terra3'); s.lin(27,7+k,25,27+k,'terra1');
+    selo(s,23,6+k,'roxo',['..333.','.34321','34VVR2','3VCVR1','.2RR1.','..A1..']);
+    braco(s,25,18+k,'gob'); braco(s,12+balanco[(q+2)%8],20+y,'gob');
+    return s;
+  }
+  function espectro(s,q,y,f) {
+    const k = ombro[q]+y;
+    for (let i=0; i<5; i++) {
+      const x = 8+i*4, b = balanco[(q+i*2)%8];
+      const z = 28 - (i%2)*3 + b;
+      s.poli([[x-3,15+k],[x+4,15+k],[x+b+2,z-4],[x+b-2,z]],'mare'+(i%2?1:2));
+      s.lin(x-1,16+k,x+b-2,z-2,'mare3');
+    }
+    for (const d of [-1,1]) {
+      const x = 16+11*d, z = 15+k+balanco[q]*d-(f===2?6:0);
+      linGrossa(s,16+5*d,15,x,z,'mare1',3);
+      selo(s,x-2,z-2,'mare',['4.4.4','32323','.222.','.121.']);
+    }
+    selo(s,8,3+k,'mare',[
+      '.....344432....','....34333321...','...3432222221..','..342211111121.', '.34210#####0121.',
+      '.3210#######011.','3210#44###44#010','3210##3###3##010','32100#######0010','.21100#####0010.',
+      '.210W0000000W10.', '..210W11111W10..','...210WWAWW10...', '.....210001.....',
+    ]);
+    return s;
+  }
+  function cultista(s,q,y,f) {
+    const b=balanco[q];
+    s.poli([[10,13+y],[21,13+y],[24+b,28],[6+b,28]],'escama1');
+    s.poli([[13,16+y],[18,16+y],[20+b,28],[10+b,28]],'liga1');
+    s.lin(11,17+y,9+b,27,'ouro2'); s.lin(20,17+y,21+b,27,'ouro1');
+    selo(s,5,2+y,'escama',[
+      '.W.................W.', '.WE.....332......EW..', '.EWW..3322221..WWE...', '..EWW33222221WWWE....',
+      '...EWE222222EWE......', '....1122332211.......', '....122WWWWW21.......','....12W##W##W1.......',
+      '....12W#VWV#W1.......', '....12EWWWWWE1.......','....122EW#WE21.......', '....1211WEW111.......',
+      '....2211WWW112.......','...22111EWE1111......','..221111.A.11111.....',
+    ]);
+    const j = 16+y+[balanco[(q+2)%8],-1,-3,1,0][f];
+    selo(s,10,j,'liga',['EEEEEE.EEEEEE','4WWWWWEWWWWW3','222222A222221','1A1111A1111A0','111111A111110','0AAAAADAAAAA0','.....000.....']);
+    braco(s,9,j+3,'osso'); braco(s,23,j+3,'osso');
+    if(f===1||f===2) seloFogo(s,16,j-1);
+    return s;
+  }
+  function seloFogo(s,x,y) {
+    selo(s,x-2,y-5,'escama',['..3..','.23..','23432','34C43','.343.']);
+  }
+
+  // A galhada dourada é assimétrica. A cabeça abaixa no impulso, junto das patas da frente.
+  function cervo(s,q,y,f) {
+    const x=31+[0,-2,2,1,0][f], z=14+y+[0,1,6,4,2][f];
+    cascos(s,q,12,26,29+y,44,f);
+    selo(s,4,17+y+ombro[q],'osso',['3.....','332...','3321..','23321.','.22110','..1100']);
+    bola(s,21,26+y,14,8,'cobre',2);
+    bola(s,13,26+y,6,8,'cobre',2,false);
+    for (const [a,b] of [[9,23],[12,21],[12,25],[15,23],[19,21],[19,25],[22,23]]) s.ret(a,b+y,2,1,'osso3');
+    s.poli([[19,22+y],[x-6,z+1],[x+5,z+5],[32,31+y],[27,35+y]],'terra2');
+    s.poli([[x,z+3],[x+5,z+3],[35,31+y],[29,34+y],[28,27+y]],'osso3');
+    for (const d of [-1,1]) {
+      const a = x+3*d;
+      linGrossa(s,a,z+1,a+5*d,z-6,'ouro2',2);
+      linGrossa(s,a+5*d,z-6,a+6*d,z-12,'ouro3',2);
+      s.lin(a+4*d,z-4,a+9*d,z-7,'ouro2'); s.lin(a+9*d,z-7,a+9*d,z-10,'ouro4');
+      s.lin(a+4*d,z-6,a+2*d,z-10,'ouro3'); s.px(a+2*d,z-11,'ouro4');
+      s.poli([[x+4*d,z+3],[x+10*d,z-1],[x+8*d,z+4],[x+4*d,z+6]],'cobre2');
+      s.lin(x+5*d,z+3,x+9*d,z+1,'terra1');
+    }
+    selo(s,x-5,z,'cobre',[
+      '..3322221..','.3322B2221.','3322BAB2211','33222B22211','12222222111',
+      '12##2221##1','.2#G2211G#.','.2212332121', '..122332221.', '...122WWWWW1',
+      '....12WWW##0','.....1WW000.','......1111..',
+    ]);
+    s.lin(x-7,z+10,x,z+13,'folha3'); s.lin(x,z+13,x+3,z+11,'folha2');
+    seloFolha(s,x-8,z+11);
+    seloGema(s,x, z+13,'mare');
+    return s;
+  }
+  function seloFolha(s,x,y) {
+    selo(s,x-3,y-2,'folha',['33..3..','2433221','.32121.','..121..','..0....']);
+  }
+  function hidra(s,q,y,f) {
+    const onda = ombro[q], k = [0,-2,5,3,1][f];
+    for (let i=0; i<3; i++) {
+      const d=i-1, u = balanco[(q+i*2)%8];
+      const x=23+d*15+u, z=7+y+Math.abs(d)*7+k+onda*d;
+      // Anéis sobrepostos, do corpo à cabeça. A curva de cada pescoço tem fase própria.
+      for (let j=0;j<11;j++) {
+        const v=j/10, a=Math.round(23+(x-23)*v+(d*5+onda)*Math.sin(v*Math.PI)), b=Math.round(36+(z+7-36)*v);
+        bola(s,a,b,5,5,'mare',2);
+        s.ret(a-2,b+1,4,2,'gob3'); s.ret(a-1,b+3,3,1,'gob2');
+      }
+      selo(s,x-6,z-3,'mare',[
+        '.3........3.', '.23..G...32.', '..12333221..', '.3433222221.', '332211111121',
+        '231##0220##1','231#B#22#B#1','122102332011','012223333221','.10W0000W01.',
+        '.1.WrRRrW.1.', '..12333221..','...111110...',
+      ]);
+      if(f===2) s.ret(x+2,z+8,2,4,'gob3');
+    }
+    bola(s,23,36+y,17,7,'mare',2);
+    bola(s,24,39+y,13,5,'mare',1);
+    for(let i=0;i<4;i++) {
+      const x=8+i*9, z=42+ombro[(q+i*2)%8];
+      seloFolha(s,x,z-5);
+      s.lin(x-5,z,x+3,z,'mare3'); s.lin(x,z+1,x+6,z+1,'mare4');
+    }
+    return s;
+  }
+  function colosso(s,q,y,f) {
+    for(const d of [-1,1]) {
+      const x=23+d*(7+ombro[q]), z=44-elevacao[(q+(d>0?4:0))%8];
+      s.ret(x-4,30,9,z-30,'liga1'); s.ret(x-5,z-6,11,6,'cobre1');
+      s.ret(x-5,z-6,8,4,'cobre2'); s.ret(x-4,z-6,6,1,'cobre3');
+      s.ret(x-6,z-1,13,2,'pedra0'); s.ret(x-5,z-1,9,1,'pedra2');
+    }
+    bola(s,24,22+y,15,15,'liga',2);
+    s.ret(12,16+y,24,13,'cobre1'); s.ret(14,15+y,20,15,'cobre2');
+    s.ret(14,30+y,20,4,'liga1'); s.ret(15,31+y,15,1,'liga3');
+    for(const d of [-1,1]) {
+      const x = 23 + d*15, z=28+y+[d*balanco[q],-10,5,7,2][f];
+      s.ret(x-3,Math.min(z-2,14+y),8,Math.abs(z-16-y)+7,'pedra1');
+      bola(s,x,15+y,7,7,'cobre',2); s.ret(x-6,17+y,12,3,'cobre0');
+      s.ret(x-6,17+y,12,1,'cobre3');
+      for(const dx of [-3,0,3]) s.px(x+dx,18+y,'ouro3');
+      seloMao(s,x,z);
+    }
+    selo(s,15,2+y,'cobre',[
+      '....133333331....','...13322222221...','..13321AAA12221..','..132210A012211..',
+      '.1322222A2222211.', '.1222222A2222211.', '12211111A11111110','210############01',
+      '210#IIFFFFFFII#01','.110##########01.', '.121111111111111.', '..1222121212211..',
+      '...11102020111...','....000000000....',
+    ]);
+    bola(s,24,23+y,7,7,'liga',1);
+    anel(s,24,23+y,6,6,'ouro2');
+    bola(s,24,23+y,f===1?5:3,f===1?5:3,'mare',3);
+    s.ret(23,21+y,2,4,'gelo4');
+    return s;
+  }
+  function seloMao(s,x,y) {
+    selo(s,x-6,y-3,'cobre',[
+      '.33333333331.', '2333222222211','2222222222111','1111111111110','IIFFFFFFFFIIi',
+      '1111111111110','2322322322321','2212212212211','2212212212211','1101101101100',
+    ]);
+  }
+  function matriarca(s,q,y,f) {
+    const k = [0,-3,3,2,0][f], z = 26+y+k;
+    for (const d of [-1,1]) for(let i=0;i<4;i++) {
+      const a=(q+i*2+(d>0?4:0))%8, x=23+d*[17,20,21,16][i], h=11+i*6+balanco[a]+k;
+      const u=23+d*[21,21,17,11][i]+ombro[a], v=24+i*7-elevacao[a]-(f===1&&i===3?6:0);
+      linGrossa(s,23+d*4,z+i,x,h,'liga1',3);
+      linGrossa(s,x,h,u,v,'roxo1',2);
+      s.lin(x,h,u,v-2,'roxo3');
+      s.ret(x-1,h,4,2,'escama2'); s.px(x,h,'escama4');
+      s.px(u,v,'osso2');
+    }
+    bola(s,24,z-8,13,13,'roxo',1);
+    anel(s,24,z-8,12,12,'roxo3');
+    selo(s,17,z-17,'escama',[
+      '3............3','23..344443..32','123..2332..321','.123..22..321.','..1222222221..',
+      '...01222210...','..1222332221..','.123..22..321.','123..2112..321',
+    ]);
+    bola(s,24,z+4,12,10,'liga',1);
+    selo(s,14,z-3,'escama',[
+      '..33............33..','.3A33..........33A3.','..32..344..443..23..','.....3C432234C3.....',
+      '233..3432..2343..332','2B32..22....22..23B2','.22..............22.','....WW........WW....',
+      '....WWW..rr..WWW....','.....WW.0RR0.WW.....','.....WW......WW.....','......W......W......',
+    ]);
+    if(f===2) for(const x of [21,25]) s.lin(x,z+7,x-1,z+13,'osso3');
+    return s;
+  }
+  function draco(s,q,y,f) {
+    const k=ombro[q]+y, ponta=[3,6,13,21,28,24,16,8][q]+(f===2?6:0);
+    for(const d of [-1,1]) {
+      const p=(x,h)=>[d<0?23-x:24+x,h];
+      const u=Math.round(ponta/2)+4;
+      const asas=[p(2,23+k),p(11,u),p(22,ponta),p(19,ponta+7),p(21,ponta+12),p(15,u+10),p(13,u+15),p(9,24+k),p(6,29+k)];
+      s.poli(asas,'gelo1'); s.poli([asas[1],asas[4],asas[5],asas[6]],'gelo2');
+      for(const i of [0,2,4,6,8]) s.lin(...asas[1],...asas[i],'gelo3');
+      s.lin(...asas[0],...asas[1],'gelo4'); s.lin(...asas[1],...asas[2],'gelo4');
+      s.lin(...asas[1],...p(11,u-3),'osso3');
+    }
+    const b=balanco[q];
+    for(let i=0;i<14;i++) bola(s,24-Math.round(12*Math.sin(i/5))+b,43-i,1+Math.floor(i/3),3,'gelo',2);
+    bola(s,24,26+k,8,11,'gelo',1);
+    bola(s,25,27+k,5,8,'gelo',3);
+    for(const i of [26,29,32]) s.ret(22,i+k,6,1,'gelo2');
+    for(const d of [-1,1]) {
+      const x=24+d*8, z=29+k+d*ombro[q];
+      bola(s,x,z,3,4,'gelo',2); s.ret(x-2,z+2,4,2,'gelo3');
+      s.ret(x-2,z+4,1,2,'osso3'); s.ret(x,z+4,1,2,'osso3');
+    }
+    const z=6+k+[0,-2,3,2,0][f];
+    selo(s,13,z,'gelo',[
+      '..4................4..','..43......4.......34..','...43....343.....34...','...432..34323...234...',
+      '4...43223332222234...4','.43323223333332222334.', '..432233222222222234..','...3221112222111122...',
+      '.43321###0220###12234.','..3221#B#2112#B#1223..','...2211022332201122...', '...4322233333322224...',
+      '....32123333333313....','.....123303303332.....','......W00000000W......','......W..IIII..W......',
+      '.......12233221.......','........111111........',
+    ]);
+    if(f===2) seloSopro(s,24,z+17);
+    return s;
+  }
+  function seloSopro(s,x,y) {
+    selo(s,x-5,y,'gelo',['...33433...','..2344432..','..24FFF42..','.341444143.','14..242..41','....141....','.....3.....']);
+  }
+
   function ogro(s, q, y, f) {
     const drapeado = balanco[q];
     s.poli([[10,17+y],[35,17+y],[39,41],[5+drapeado,41]], 'verm1');
@@ -470,9 +876,10 @@
   }
 
   // O estado guarda distâncias em casas, não em quadros. Assim as passadas também desaceleram no gelo.
-  const bichos = { goblin, lobo, orc, esqueleto, xama, ogro, morcego };
+  const bichos = { goblin, lobo, orc, esqueleto, xama, morcego, javali, lodo, sentinela, bruxa, espectro, cultista,
+    cervo, hidra, colosso, matriarca, draco, ogro };
   for (const [tipo, pintar] of Object.entries(bichos)) {
-    const w = tipo === 'ogro' ? 48 : 32, h = tipo === 'morcego' ? 24 : w;
+    const w = TABELAS.INIMIGOS[tipo].chefe ? 48 : 32, h = tipo === 'morcego' ? 24 : w;
     const ciclo = serie(8, q => pintar(new Spr(w, h), q, q % 4 === 2 ? -1 : 0, 0));
     const ataca = serie(4, q => pintar(new Spr(w, h), 0, [-1,0,1,0][q], q+1));
     ARTE.inimigos[tipo] = { w, h, ciclo, ataca, anda: [ciclo[0], ciclo[2], ciclo[4], ciclo[6]] };
@@ -505,22 +912,39 @@
     }
     ctx.globalAlpha = 1;
   }
+  // O alerta acompanha a cabeça pelo lado de trás, fora da barra de vida e do centro dos danos.
+  function sinalPerseguicao(e, px, y, largura) {
+    if (!e.perseguindo || e.lutando || e.atacando || e.flash > 0 || e.espera > 0 || e.atordoadoT > 0 ||
+        e.preparoT > 0 || e.impactoT > 0) return;
+    const margem = largura / 2 - 2;
+    let x = px - e.lado * margem;
+    if (x < CAMPO_X + 3 || x > CAMPO_X + COLS * TAM - 3) x = px + e.lado * margem;
+    x -= 2;
+    y = Math.max(CAMPO_Y + 1, y + 2 + Math.round(Math.sin(state.t * 8)));
+    faixaCor(x, y, 4, 10, '#231327');
+    faixaCor(x+1, y+1, 2, 5, '#ff643d');
+    faixaCor(x+1, y+1, 2, 2, '#ffe883');
+    faixaCor(x+1, y+7, 2, 2, '#ffb04f');
+  }
+  function quadroGolpe(e, def) {
+    if (e.espera > 0 || e.atordoadoT > 0) return -1;
+    if (e.preparoT > 0) return 0;
+    if (e.impactoT > 0) return e.impactoT > 0.2 ? 1 : e.impactoT > 0.1 ? 2 : 3;
+    if (!e.lutando && !e.atacando) return -1;
+    const recarga = e.lutando ? ritmoLuta(def) : def.golpe_recarga;
+    const restante = e.lutando ? e.golpeHeroiT : e.golpeT;
+    const desde = recarga - restante;
+    if (restante < 0.18) return 0;
+    if (desde < 0.29) return desde < 0.08 ? 1 : desde < 0.18 ? 2 : 3;
+    return def.baixaEscudo && e.lutando ? 3 : -1;
+  }
   window.desenharInimigo = function (e) {
     const A = ARTE.inimigos[e.tipo], def = TABELAS.INIMIGOS[e.tipo];
     const px = Math.round(cxPx(e.x)), py = Math.round(cyPx(e.y)), t = state.t;
     const ataque = e.lutando || e.atacando;
-    const recarga = e.lutando ? ritmoLuta(def) : def.golpe_recarga;
-    const restante = e.lutando ? e.golpeHeroiT : e.golpeT;
     const parado = e.espera > 0 || e.atordoadoT > 0;
-    const conjurando = def.cura && (e.curaT < 0.14 || e.curaT > def.cura_recarga-0.16);
-    const passo = e.anda * (e.tipo === 'ogro' ? 12 : 10);
-    let f = -1;
-    if (!parado && ataque) {
-      const desde = recarga - restante;
-      if (restante < 0.18) f = 0;
-      else if (desde < 0.29) f = desde < 0.08 ? 1 : desde < 0.18 ? 2 : 3;
-    }
-    if (!parado && conjurando) f = e.curaT < 0.14 ? 0 : 1;
+    const passo = e.anda * (def.chefe ? 12 : 10);
+    const f = quadroGolpe(e, def);
     const pose = f >= 0 ? A.ataca[f] : A.ciclo[ataque || parado ? 0 : Math.floor(passo)%8];
     const avanco = f === 0 ? -1 : f === 1 ? 3 : f === 2 ? 2 : 0;
     const recuo = e.flash > 0.045 ? 1 : 0;
@@ -529,7 +953,7 @@
     const surge = limitar((e.y-0.5)/0.6, 0, 1);
     const y = py + 10 - A.h + dy + Math.round((1-surge)*5);
     sombra(px, py+6, A.w === 48 ? 14 : 8, 0.38*surge);
-    if (!parado && !ataque && surge === 1 && (e.tipo === 'lobo' || e.tipo === 'ogro')) {
+    if (!parado && !ataque && surge === 1 && (e.tipo === 'lobo' || def.bruto || e.pressaT > 0)) {
       poeira(px - e.lado * 7, py+7, passo/4, e.lado);
     }
     pintarMonstro(e, pose, px+dx-A.w/2, y, 0.24 + 0.76*surge);
@@ -537,18 +961,28 @@
       pontoPx(px-6, py+4, '#bceaff'); pontoPx(px+4, py+6, '#79bef6');
       if (Math.sin(t*7+e.id)>0.42) estrelinha(px+6,py+2,'#e6f7ff');
     }
-    if (conjurando) estrelinha(px-10*e.lado, y+3, '#e9ffa4');
+    if (e.preparoT > 0) estrelinha(px-10*e.lado, y+3, def.especial.cor);
+    if (e.pressaT > 0) {
+      for (const d of [-1,1]) linhaPx(px-d*7,py+6,px-d*10,py+8,'#ffcf69');
+    }
     if (e.tipo === 'ogro' && Math.floor(t*3)%4===0) estrelinha(px-2, y+3, '#fffbe0');
+    sinalPerseguicao(e, px, y, A.w);
   };
   window.desenharVoadores = function () {
-    const A = ARTE.inimigos.morcego;
     for (const e of state.inimigos) {
       if (!e.voa) continue;
+      const A = ARTE.inimigos[e.tipo];
       const px = Math.round(cxPx(e.x)), py = Math.round(cyPx(e.y));
-      const fase = state.t * 21 + e.id*3;
+      const fase = state.t * (e.tipo === 'morcego' ? 21 : 11) + e.id*3;
       const voo = Math.round(2*Math.sin(state.t*6+e.id) + Math.cos(fase*Math.PI/4));
-      sombraChao(px+2,py+7,voo>0 ? 6 : 5,0.26);
-      pintarMonstro(e, A.ciclo[Math.floor(fase)%8], px-16, py-28+voo, 1);
+      const f = quadroGolpe(e, TABELAS.INIMIGOS[e.tipo]);
+      // O mergulho curto termina na sombra, sem deslocar a área que o herói pode atingir.
+      const mergulho = e.lutando && f >= 0 && e.preparoT <= 0 && e.impactoT <= 0 ? [-2, 6, 4, 1][f] : 0;
+      const x = px + Math.round(mergulho * e.lado / 2);
+      const y = py - A.h - 4 + voo + mergulho;
+      sombraChao(px+2,py+7,A.w===48 ? 12 : voo>0 ? 6 : 5,0.26);
+      pintarMonstro(e, f >= 0 ? A.ataca[f] : A.ciclo[Math.floor(fase)%8], x-A.w/2, y, 1);
+      sinalPerseguicao(e, px, y, A.w);
     }
   };
 

@@ -345,14 +345,15 @@ function desenharTitulo(){
     text('Como jogar',180,123,16,UI.ouro);
     const dicas=[
       ['Herói','Mova com o controle redondo ou WASD. Ele ataca sozinho e coleta os itens no chão.'],
+      ['Perseguição','O sinal ! mostra quem está atrás de você. Corra para perto das suas torres.'],
       ['Torres',ehToque() ? 'Escolha uma torre. Toque no terreno para prever o caminho e confirme para construir.' :
         'Escolha uma torre. Passe o mouse no terreno para ver o caminho e clique para construir.'],
-      ['Defesa','Selecione uma torre para evoluir ou vender. Faça os monstros andarem mais.'],
+      ['Magias','Escolha três no grimório (G). Toque nos ícones à esquerda ou use Q, E e R para lançar.'],
       ['Ondas','Chame a primeira onda quando quiser. Antecipe as próximas para ganhar ouro.'],
       ['Campanha','Equipe os itens e gaste seus pontos de experiência no mapa entre as fases.']
     ];
     dicas.forEach(([a,b],i)=>{
-      const y=155+i*54;
+      const y=155+i*45;
       escrever(a.toUpperCase(),31,y,UI.bom);escreverBloco(b,31,y+15,294,UI.texto);
     });
     escrever('1 a 6  Torres    N  Onda    U  Evoluir    V  Vender',180,435,UI.fraco,centro);

@@ -44,20 +44,21 @@ function chao(c, l) { return (dentroCampo(c, l) && !MAPA.bloq[idx(c, l)]) || ehP
 let perfil = null;      // raça, experiência, atributos, ofício, classe, estrelas e recordes de cada fase
 let perfilDemo = false; // um perfil de teste (?nivel= no endereço): nunca vai para o navegador
 function perfilNovo(raca) {
-  return { v: 1, raca: TABELAS.HEROI.racas[raca] ? raca : 'humano', xp: 0, forca: 0, vigor: 0, agilidade: 0, engenho: 0,
+  return { v: 1, raca: Object.hasOwn(TABELAS.HEROI.racas, raca) ? raca : 'humano', xp: 0, forca: 0, vigor: 0, agilidade: 0, engenho: 0,
     construcao: '', guerra: '', estrelas: TABELAS.FASES.map(() => 0), recordes: TABELAS.FASES.map(() => 0),
+    magias: MAGIAS_INICIAIS.slice(), talentos: ['nascente'],
     mochila: [], equip: equipVazio(), itemSeq: 1 };
 }
 /** O perfil guardado, conferido campo a campo; null quando não há (ou não dá para ler). */
 function lerPerfil() {
   let p = null;
   try { p = JSON.parse(localStorage.getItem(CHAVE_PERFIL) || 'null'); } catch (e) { return null; }
-  if (!p || typeof p !== 'object' || !TABELAS.HEROI.racas[p.raca]) return null;
+  if (!p || typeof p !== 'object' || !Object.hasOwn(TABELAS.HEROI.racas, p.raca)) return null;
   const q = perfilNovo(p.raca), max = TABELAS.HEROI.atributo_max;
   q.xp = Math.max(0, Number(p.xp) || 0);
   for (const a of ATRIBUTOS) q[a] = limitar(Math.floor(Number(p[a]) || 0), 0, max);
-  if (TABELAS.HEROI.construcao[p.construcao]) q.construcao = p.construcao;
-  if (TABELAS.HEROI.guerra[p.guerra]) q.guerra = p.guerra;
+  if (Object.hasOwn(TABELAS.HEROI.construcao, p.construcao)) q.construcao = p.construcao;
+  if (Object.hasOwn(TABELAS.HEROI.guerra, p.guerra)) q.guerra = p.guerra;
   q.estrelas = TABELAS.FASES.map((_, i) => limitar(Math.floor(Number(p.estrelas && p.estrelas[i]) || 0), 0, 3));
   q.recordes = TABELAS.FASES.map((_, i) => Math.max(0, Math.floor(Number(p.recordes && p.recordes[i]) || 0)));
   // os itens chegaram na iteração 5: um herói salvo antes vem sem mochila e começa com ela vazia
@@ -66,6 +67,7 @@ function lerPerfil() {
   let n = 1;
   for (const it of q.mochila) it.id = n++;
   for (const sl of SLOTS) if (q.equip[sl]) q.equip[sl].id = n++;
+  prepararPoderes(q, p);
   q.itemSeq = n;
   return q;
 }
@@ -131,18 +133,19 @@ function multCusto() {
   if (!p) return 1;
   return (fichaRaca(p).custo || 1) * (p.construcao === 'arquiteto' ? valorEsp(fichaConstrucao(p), 'custo', p) : 1);
 }
-function multVidaTorres() { const p = perfil; return p && p.construcao === 'pedreiro' ? valorEsp(fichaConstrucao(p), 'vida', p) : 1; }
-function multMartelo() { const p = perfil; return p && p.construcao === 'engenheiro' ? valorEsp(fichaConstrucao(p), 'martelo', p) : 1; }
-function multAlcanceTorres() { const p = perfil; return p && p.construcao === 'engenheiro' ? valorEsp(fichaConstrucao(p), 'alcance_torres', p) : 1; }
+/** Raça, ofício e equipamentos se combinam mesmo depois de o herói atingir a mestria. */
+function bonusDeRaca(chave, p = perfil) { return (p && fichaRaca(p)[chave]) || 1; }
+function multVidaTorres() { const p = perfil; return bonusDeRaca('vida_torres') * (p && p.construcao === 'pedreiro' ? valorEsp(fichaConstrucao(p), 'vida', p) : 1); }
+function multMartelo() { const p = perfil; return bonusDeRaca('martelo') * (p && p.construcao === 'engenheiro' ? valorEsp(fichaConstrucao(p), 'martelo', p) : 1); }
+function multAlcanceTorres() { const p = perfil; return bonusDeRaca('alcance_torres') * (p && p.construcao === 'engenheiro' ? valorEsp(fichaConstrucao(p), 'alcance_torres', p) : 1); }
 /** O dano das torres: o ajuste geral e o Engenho do herói. */
 function multDanoTorres() {
-  return tune.dano_torres * (1 + (perfil ? perfil.engenho : 0) * tune.engenho_passo) * Math.max(0.2, 1 + bonusItens(perfil).torres / 100);
+  return tune.dano_torres * bonusDeRaca('dano_torres') * (1 + (perfil ? perfil.engenho : 0) * tune.engenho_passo) * Math.max(0.2, 1 + bonusItens(perfil).torres / 100);
 }
-function multDanoHeroi() {
-  const p = perfil;
-  return tune.dano_heroi * (1 + p.forca * tune.forca_passo) * (fichaRaca(p).dano || 1) * Math.max(0.2, 1 + bonusItens(p).dano / 100);
+function multDanoHeroi(p = perfil) {
+  return tune.dano_heroi * (1 + p.forca * tune.forca_passo) * bonusDeRaca('dano', p) * Math.max(0.2, 1 + bonusItens(p).dano / 100);
 }
-function multRitmoHeroi() { return (1 + perfil.agilidade * tune.agilidade_passo) * Math.max(0.3, 1 + bonusItens(perfil).ritmo / 100); }
+function multRitmoHeroi(p = perfil) { return bonusDeRaca('ritmo', p) * (1 + p.agilidade * tune.agilidade_passo) * Math.max(0.3, 1 + bonusItens(p).ritmo / 100); }
 function passoHeroi() {
   return tune.heroi_passo * (fichaRaca(perfil).passo || 1) * (1 + perfil.agilidade * tune.agilidade_passo) * Math.max(0.5, 1 + bonusItens(perfil).passo / 100);
 }
@@ -161,22 +164,33 @@ function fatorDefesa(p) { const d = Math.max(0, bonusItens(p).defesa); return tu
 const SLOTS = ['arma', 'elmo', 'armadura', 'botas', 'amuleto'];
 function equipVazio() { const e = {}; for (const sl of SLOTS) e[sl] = null; return e; }
 function raridade(it) { return TABELAS.ITENS.raridades[it.r] || TABELAS.ITENS.raridades[0]; }
+function modeloItem(it) { return TABELAS.ITENS.slots[it.slot].bases[it.base]; }
 /** Um item lido do navegador, conferido campo a campo; null quando não serve. */
 function lerItem(o) {
   const I = TABELAS.ITENS;
-  if (!o || typeof o !== 'object' || !I.slots[o.slot] || !I.slots[o.slot].bases[o.base]) return null;
+  if (!o || !SLOTS.includes(o.slot) || typeof o.base !== 'string' || !Object.hasOwn(I.slots[o.slot].bases, o.base)) return null;
   const st = {};
   if (o.st && typeof o.st === 'object') for (const k of Object.keys(o.st)) {
     const v = Math.round(Number(o.st[k]));
-    if (I.stats[k] && Number.isFinite(v) && v !== 0) st[k] = limitar(v, -500, 5000);
+    if (Object.hasOwn(I.stats, k) && Number.isFinite(v) && v !== 0) st[k] = limitar(v, -500, 5000);
   }
   return { id: 0, slot: o.slot, base: o.base, r: limitar(Math.floor(Number(o.r) || 0), 0, I.raridades.length - 1),
     f: limitar(Math.floor(Number(o.f) || 0), 0, TABELAS.FASES.length - 1), st, novo: !!o.novo };
 }
-/** A soma dos atributos dos itens equipados. */
+/** Só os encaixes ocupados contam. A segunda e a quarta peças somam seus bônus uma vez cada. */
 function bonusItens(p) {
-  const b = { dano: 0, ritmo: 0, vida: 0, defesa: 0, passo: 0, torres: 0, xp: 0 };
-  if (p && p.equip) for (const sl of SLOTS) { const it = p.equip[sl]; if (it) for (const k in it.st) if (k in b) b[k] += it.st[k]; }
+  const b = { dano: 0, ritmo: 0, vida: 0, defesa: 0, passo: 0, torres: 0, xp: 0, mana: 0, magia: 0 };
+  const pecas = {};
+  if (p && p.equip) for (const sl of SLOTS) {
+    const it = p.equip[sl];
+    if (!it) continue;
+    for (const k in it.st) if (k in b) b[k] += it.st[k];
+    const id = modeloItem(it).conjunto;
+    if (!id) continue;
+    pecas[id] = (pecas[id] || 0) + 1;
+    const extra = TABELAS.ITENS.conjuntos[id].bonus[pecas[id]];
+    if (extra) for (const k in extra) b[k] += extra[k];
+  }
   return b;
 }
 /** Sorteia a raridade: as melhores ficam mais prováveis a cada fase; nunca abaixo de rmin. */
@@ -189,10 +203,21 @@ function sortearRaridade(rmin, fase) {
   return R.length - 1;
 }
 /** Um item novo, sorteado com rng(): o encaixe, o modelo, a raridade e os números (que crescem com a fase). */
-function gerarItem(rmin, fase, slot) {
+function gerarItem(rmin, fase, slot, chefe) {
   const I = TABELAS.ITENS;
-  slot = slot || SLOTS[Math.floor(rng() * SLOTS.length)];
-  const modelos = Object.keys(I.slots[slot].bases), base = modelos[Math.floor(rng() * modelos.length)];
+  let base;
+  if (chefe) {
+    const reliquias = [];
+    for (const sl of SLOTS) for (const [id, m] of Object.entries(I.slots[sl].bases)) {
+      if (m.chefe && (m.chefe === chefe || chefe === 'ogro')) reliquias.push([sl, id]);
+    }
+    if (reliquias.length) [slot, base] = reliquias[Math.floor(rng() * reliquias.length)];
+  }
+  if (!base) {
+    slot = slot || SLOTS[Math.floor(rng() * SLOTS.length)];
+    const bases = I.slots[slot].bases, modelos = Object.keys(bases).filter(id => !bases[id].chefe);
+    base = modelos[Math.floor(rng() * modelos.length)];
+  }
   const r = sortearRaridade(rmin || 0, fase), R = I.raridades[r];
   const escala = R.mult * (1 + tune.item_escala_fase * fase) * (0.9 + rng() * 0.2);
   const W = I.slots[slot].bases[base].st, st = {};
@@ -206,12 +231,13 @@ function gerarItem(rmin, fase, slot) {
 }
 /** O nome do item. A arma toma a forma da classe do herói (Espada, Arco, Cajado, Maça; Martelo antes dela). */
 function nomeItem(it, p) {
-  const I = TABELAS.ITENS, B = I.slots[it.slot].bases[it.base], q = I.qualidade[it.r] || I.qualidade[0];
+  const I = TABELAS.ITENS, B = modeloItem(it), q = I.qualidade[it.r] || I.qualidade[0];
   if (it.slot === 'arma') {
     const [nome, g] = I.armas[(p || perfil || {}).guerra || ''] || I.armas[''];
+    if (B.nome) return nome + ' ' + B.nome;
     return [nome, B.adj[g === 'f' ? 1 : 0], q[g]].filter(Boolean).join(' ');
   }
-  return B.nome + ' ' + q[B.g];
+  return B.g ? B.nome + ' ' + q[B.g] : B.nome;
 }
 /** Um atributo do item em texto: +12% dano do herói, +4 defesa. */
 function textoAtributo(k, v) { const S = TABELAS.ITENS.stats[k]; return (v > 0 ? '+' : '') + v + (S.pct ? '%' : '') + ' ' + S.nome; }
@@ -249,13 +275,11 @@ function descartarItem(id) {
   salvarPerfil(); tocar('quebra');
   return true;
 }
-/** O que muda se este item entrar no lugar do equipado: { atributo: diferença }. */
-function comparacao(p, it) {
-  const atual = p.equip[it.slot], d = {};
-  if (atual === it) return d;
-  for (const k in it.st) d[k] = (d[k] || 0) + it.st[k];
-  if (atual) for (const k in atual.st) d[k] = (d[k] || 0) - atual.st[k];
-  for (const k of Object.keys(d)) if (!d[k]) delete d[k];
+/** Simula a troca ou a retirada sem alterar o herói. Inclui conjuntos completados e desfeitos. */
+function comparacao(p, it, tirar = false) {
+  const antes = bonusItens(p), d = {};
+  const depois = bonusItens({ equip: { ...p.equip, [it.slot]: tirar ? null : it } });
+  for (const k in depois) if (depois[k] !== antes[k]) d[k] = depois[k] - antes[k];
   return d;
 }
 
@@ -264,11 +288,17 @@ function comparacao(p, it) {
 function soltarItem(e) {
   const I = TABELAS.ITENS, ch = (I.drop[e.tipo] || 0) * tune.item_chance;
   if (!(ch > 0) || rng() >= ch) return;
-  const it = gerarItem(I.drop_min[e.tipo] || 0, state.fase);
+  const minimo = I.drop_min[e.tipo] || 0;
+  const it = gerarItem(minimo, state.fase, null, TABELAS.INIMIGOS[e.tipo].chefe ? e.tipo : null);
   const x = limitar(e.x, 0.4, COLS - 0.4), y = limitar(e.y + (e.voa ? 0.4 : 0), 1.2, LINHAS - 1.3);
   state.chao.push({ x, y, it, t: 0 });
   efeito('cai', x, y, { dur: 0.7, r: it.r });
-  if (it.r >= 2) { aviso(raridade(it).nome + '!', x, y - 0.7, raridade(it).cor); tocar('raro', 0.3); }
+  const reliquia = modeloItem(it).chefe;
+  if (reliquia || it.r >= 2) {
+    if (reliquia) aviso('Relíquia!', x, y - 1.35, COR_AVISO.ouro);
+    else aviso(raridade(it).nome + '!', x, y - 0.7, raridade(it).cor);
+    tocar('raro', 0.3);
+  }
 }
 /** O herói recolhe o item: ele vai para a bolsa da fase e entra na mochila no fim. */
 function recolher(it, x, y, quieto) {
@@ -290,6 +320,9 @@ function atualizarItens(dt) {
 /** No fim da fase: a bolsa da fase vai para a mochila do perfil (o que não couber se perde). */
 function guardarAchados() {
   const novos = [], perdidos = [];
+  // Uma relíquia tem prioridade em caso de aperto. Nunca desloca o que o jogador já guardou.
+  if (perfil.mochila.length + state.achados.length > tune.mochila_max)
+    state.achados.sort((a, b) => Number(!!modeloItem(b).chefe) - Number(!!modeloItem(a).chefe));
   for (const it of state.achados) {
     if (perfil.mochila.length < tune.mochila_max) { it.id = perfil.itemSeq++; it.novo = true; perfil.mochila.push(it); novos.push(it); }
     else perdidos.push(it);
@@ -301,7 +334,7 @@ function maxSegura() { const G = fichaGuerra(perfil); return tune.heroi_segura +
 /** O ataque do herói: o martelo antes da classe; depois, o da classe, com Força, Agilidade e a raça. */
 function ataqueHeroi(p) {
   const G = fichaGuerra(p) || TABELAS.HEROI.basico, m = mestria(p);
-  return { dano: G.dano * multDanoHeroi(), recarga: G.recarga / multRitmoHeroi(), alcance: G.alcance * (fichaRaca(p).alcance || 1),
+  return { dano: G.dano * multDanoHeroi(p), recarga: G.recarga / multRitmoHeroi(p), alcance: G.alcance * bonusDeRaca('alcance', p),
     ar: !!G.ar, golpes: m ? (G.golpes5 || 1) : 1, flechas: m ? (G.flechas5 || 1) : 1, dardos: valorEsp(G, 'dardos', p) || 0 };
 }
 
@@ -316,10 +349,10 @@ function novoJogo(n) {
     onda: 0, etapa: 'preparo', contagem: 0, semFim: false, fim: '', runas: 0, ondasVencidas: 0,
     torres: [], ruinas: [], inimigos: [], tiros: [], fogos: [], efeitos: [], avisos: [],
     agenda: [], agendaT: 0, agendaI: 0, proxima: [], vistos: {},
-    heroi: novoHeroiEmCampo(),
+    heroi: novoHeroiEmCampo(), arcano: novaConjuracao(),
     sel: null, pincel: 'arqueiros', rapido: false, pedirPausa: false, fichaFixa: '',
     mira: null, armado: '', // no toque: a casa mirada antes de erguer e o botão que espera o segundo toque
-    ob: [], dist: [], distOrc: [], distOgro: [], trilhas: [], caminho: 0, versao: 0,
+    ob: [], dist: [], distOrc: [], distOgro: [], trilhas: [], caminho: 0, versao: 0, caca: null,
     recusa: null, tremor: 0, mouseT: -99,
     dorT: 0, vencida: null, // só aparência: o clarão do portão e a faixa de onda vencida
     idSeq: 1,
@@ -380,7 +413,7 @@ function atualizarHeroi(dt) {
     }
   }
   const a = ataqueHeroi(p);
-  if (h.cd > 0) h.cd -= dt;
+  if (h.cd > 0) h.cd -= dt * (state.arcano.vigor > 0 ? 1 + valorMagia('vigor') / 100 : 1);
   if (h.cd > 0) return;
   const ox = h.x, oy = h.y - 0.2;
   let e = null; // quem está brigando com ele vem primeiro
@@ -412,6 +445,7 @@ function atualizarHeroi(dt) {
     tocar(p.guerra === 'guerreiro' ? 'espada' : 'pancada', 0.07);
   }
   h.cd = a.recarga; h.golpeT = 0.22; h.golpes += 1;
+  ativarTecnica(h, e, a.dano);
   if (!h.andando) h.lado = e.x >= h.x ? 1 : -1;
 }
 /** Anda um passo; rocha e água seguram o herói (as torres não: ele passa entre elas). */
@@ -425,19 +459,20 @@ function moverHeroi(h, dx, dy) {
 function ferirHeroi(dano) {
   const h = state.heroi;
   if (h.morto || !(dano > 0)) return;
-  dano *= fatorDefesa(perfil);
+  dano = danoAposProtecao(dano * fatorDefesa(perfil));
+  if (dano <= 0) return;
   h.vida -= dano; h.dorT = 0.2; h.semLuta = 0;
   const u = state.efeitos.find(f => f.k === 'dano' && f.alvo === -1 && f.t < 0.25);
   if (u) { u.v += dano; u.t = 0; u.x = h.x; u.y = h.y; }
   else efeito('dano', h.x, h.y, { dur: 0.75, v: dano, alvo: -1, heroi: true });
   tocar('pancada', 0.09);
-  if (h.vida <= 0) heroiCaiu();
+  if (h.vida <= 0 && !segundaLuz()) heroiCaiu();
 }
 function heroiCaiu() {
   const h = state.heroi;
   h.vida = 0; h.morto = true; h.renascerT = tune.heroi_renascer; h.golpeT = 0;
   state.stats.quedas++;
-  for (const e of state.inimigos) e.lutando = false;
+  for (const e of state.inimigos) if (e.perseguindo) retomarMarcha(e);
   efeito('morte', h.x, h.y, { dur: 0.5 }); efeito('alma', h.x, h.y, { dur: 1.2 });
   aviso('O herói caiu! Volta em ' + Math.round(tune.heroi_renascer) + ' s', h.x, h.y - 0.6, COR_AVISO.ruim);
   state.tremor = Math.max(state.tremor, 0.2);
@@ -470,12 +505,11 @@ function obstaculos(extra) {
   if (extra) for (const [c, l] of extra) ob[idx(c, l)] = 1;
   return ob;
 }
-/** Passos de cada casa até o portão, andando só por casas livres (busca em largura). */
-function bfs(ob) {
+/** Passos até o destino mais próximo, andando só por casas livres (busca em largura). */
+function bfs(ob, destinos = [MAPA.portao]) {
   const d = new Array(COLS * LINHAS).fill(INF);
-  const g = idx(MAPA.portao[0], MAPA.portao[1]);
-  d[g] = 0;
-  const fila = [g];
+  const fila = destinos.map(([c,l]) => idx(c,l));
+  for (const g of fila) d[g] = 0;
   for (let k = 0; k < fila.length; k++) {
     const i = fila[k], c = i % COLS, l = (i - c) / COLS;
     for (const [dc, dl] of DIRS) {
@@ -746,25 +780,32 @@ function criarInimigo(tipo, base, ip) {
   const def = TABELAS.INIMIGOS[tipo], vida = vidaDe(tipo, Math.max(1, state.onda));
   const P = MAPA.portais[(ip || 0) % MAPA.portais.length];
   const e = { id: state.idSeq++, tipo, vida, vidaMax: vida, armadura: def.armadura, voa: !!def.voa,
-    x: P[0] + 0.5, y: 0.5, de: [P[0], 0], para: [P[0], 0], t: 0, dir: 0, lado: 1, ox: P[0] + 0.5,
+    x: P[0] + 0.5, y: 0.5, de: [P[0], 0], para: [P[0], 0], t: 0, dir: 0, lado: 1,
+    perseguindo: false, folego: 0, retomadaT: 0, limiteCaca: INF,
     lento: 1, lentoT: 0, atordoadoT: 0, quebra: 0, quebraT: 0, flash: 0,
-    atacando: 0, golpeT: 0, lutando: false, golpeHeroiT: 0, espera: def.bruto ? tune.aviso_portal : 0,
-    curaT: def.cura_recarga || 0, chamados: 0, anda: 0, morto: false };
+    atacando: 0, golpeT: 0, lutando: false, golpeHeroiT: 0, espera: def.bruto || def.chefe ? tune.aviso_portal : 0,
+    especialT: def.especial ? def.especial.espera : 0, preparoT: 0, marcas: [], impactoT: 0,
+    pressa: 1, pressaT: 0, chamados: 0, anda: 0, morto: false };
   if (base) {
     e.de = base.de.slice(); e.para = base.para.slice(); e.t = base.t; e.dir = base.dir;
-    e.x = base.x; e.y = base.y; e.ox = base.ox; e.espera = 0;
+    e.x = base.x; e.y = base.y; e.espera = 0;
   }
   if (e.voa) e.y = 0.35;
   if (!base) efeito('surge', P[0] + 0.5, 0.6, { dur: 0.55 });
   state.inimigos.push(e);
   state.vistos[tipo] = true;
-  if (def.chefe) { tocar('rugido', 0.5); aviso('O Ogro Rei chegou!', P[0] + 0.5, 1.4, COR_AVISO.ruim); state.tremor = 0.4; }
+  if (def.chefe) { tocar('rugido', 0.5); aviso(def.nome + ' chegou!', P[0] + 0.5, 1.4, COR_AVISO.ruim); state.tremor = 0.4; }
   return e;
 }
 function velocidade(e) {
-  return TABELAS.INIMIGOS[e.tipo].vel * tune.velocidade_inimigos * (e.lentoT > 0 ? e.lento : 1);
+  return TABELAS.INIMIGOS[e.tipo].vel * tune.velocidade_inimigos * (e.perseguindo ? tune.passo_perseguicao : 1) *
+    (e.lentoT > 0 ? e.lento : 1) * (e.pressaT > 0 ? e.pressa : 1);
 }
-function armaduraDe(e) { return Math.max(0, e.armadura - (e.quebraT > 0 ? e.quebra : 0)); }
+function armaduraDe(e) {
+  const d = TABELAS.INIMIGOS[e.tipo];
+  if ((d.baixaEscudo && e.lutando) || (d.abreNucleo && e.preparoT > 0)) return 0;
+  return Math.max(0, e.armadura - (e.quebraT > 0 ? e.quebra : 0));
+}
 /** Todo dano em inimigo passa aqui. op.magico e op.perfura ignoram a armadura; op.heroi já vem com os bônus do herói. */
 function ferir(e, dano, op) {
   if (e.morto) return;
@@ -789,7 +830,13 @@ function lentificar(e, f, tempo) {
   e.lentoT = Math.max(e.lentoT, tempo);
 }
 function atordoar(e, tempo) {
-  if (TABELAS.INIMIGOS[e.tipo].chefe) tempo *= 0.4;
+  if (e.morto || !(tempo > 0)) return;
+  const def = TABELAS.INIMIGOS[e.tipo];
+  if (e.preparoT > 0) {
+    e.preparoT = 0; e.marcas = []; e.especialT = def.especial.espera;
+    aviso('Interrompido!', e.x, e.y - 0.8, COR_AVISO.bom);
+  }
+  if (def.chefe) tempo *= 0.4;
   e.atordoadoT = Math.max(e.atordoadoT, tempo);
 }
 /** A experiência da fase, por origem (abates, ondas, vitoria); vai para o perfil no fim da fase. */
@@ -809,7 +856,7 @@ function matar(e) {
   efeito('ganho', e.x, e.y, { dur: 0.9, v: ouro, voa: e.voa });
   if (!e.voa) efeito('mancha', e.x, e.y, { dur: 6, chefe: !!def.chefe });
   tocar('morte', 0.04); tocar('moeda', 0.07);
-  if (def.chefe) { aviso('O Ogro Rei caiu! +' + ouro, e.x, e.y - 0.8, COR_AVISO.ouro); state.tremor = 0.5; tocar('quebra'); }
+  if (def.chefe) { aviso(def.nome + ' caiu! +' + ouro, e.x, e.y - 0.8, COR_AVISO.ouro); state.tremor = 0.5; tocar('quebra'); }
 }
 function chegarAoCastelo(e) {
   if (e.morto) return;
@@ -834,10 +881,10 @@ function chegarAoCastelo(e) {
 function decidir(e) {
   const [c, l] = e.de, def = TABELAS.INIMIGOS[e.tipo];
   let k;
-  if (def.bruto || state.dist[idx(c, l)] >= INF) {
-    const ogro = e.tipo === 'ogro';
-    k = proximaBruto(c, l, e.dir, ogro ? state.distOgro : state.distOrc, state.ob,
-      ogro ? tune.parede_vale_chefe : tune.parede_vale_orc);
+  if (e.perseguindo) k = proximaCasa(c, l, e.dir, state.caca.dist);
+  else if (def.bruto || state.dist[idx(c, l)] >= INF) {
+    k = proximaBruto(c, l, e.dir, def.chefe ? state.distOgro : state.distOrc, state.ob,
+      def.chefe ? tune.parede_vale_chefe : tune.parede_vale_orc);
   } else k = proximaCasa(c, l, e.dir, state.dist);
   if (k === null) return false;
   const nc = c + DIRS[k][0], nl = l + DIRS[k][1];
@@ -863,15 +910,17 @@ function moverChao(e, dt) {
   e.x = e.de[0] + 0.5 + (e.para[0] - e.de[0]) * e.t;
   e.y = e.de[1] + 0.5 + (e.para[1] - e.de[1]) * e.t;
 }
-/** O voador vai reto, por cima do labirinto, do seu portal até o portão. */
+/** Os voadores partem sempre da posição atual, inclusive ao abandonar a perseguição. */
 function moverVoo(e, dt) {
-  const v = velocidade(e);
-  e.y += v * dt; e.anda += v * dt;
-  const gx = MAPA.portao[0] + 0.5, k = limitar((e.y - 0.35) / (11.25 - 0.35), 0, 1);
-  const ang = e.y * 1.4 + e.id * 1.7;
-  e.x = e.ox + (gx - e.ox) * k + Math.sin(ang) * 0.35;
-  e.lado = gx > e.ox + 0.2 ? 1 : gx < e.ox - 0.2 ? -1 : Math.cos(ang) >= 0 ? 1 : -1;
-  if (e.y >= 11.25) chegarAoCastelo(e);
+  const dx = (e.perseguindo ? state.heroi.x : MAPA.portao[0] + 0.5) - e.x;
+  const dy = (e.perseguindo ? state.heroi.y : 11.25) - e.y;
+  const dist = Math.hypot(dx, dy), passo = Math.min(dist, velocidade(e) * dt);
+  const curva = e.perseguindo ? 0 : Math.cos(e.anda * 1.4 + e.id * 1.7) * 0.32 * Math.min(1, dist);
+  const angulo = Math.atan2(dy, dx) - curva;
+  const vx = Math.cos(angulo);
+  e.x += vx * passo; e.y += Math.sin(angulo) * passo; e.anda += passo;
+  if (Math.abs(vx) > 0.05) e.lado = Math.sign(vx);
+  if (!e.perseguindo && dist <= passo + 0.001) chegarAoCastelo(e);
 }
 function atacar(e, def, dt) {
   const t = torrePorId(e.atacando);
@@ -923,56 +972,186 @@ function destruirTorre(t) {
   state.tremor = Math.max(state.tremor, 0.2);
   recalcular();
 }
-function curarVizinhos(e, def, dt) {
-  e.curaT -= dt;
-  if (e.curaT > 0) return;
-  e.curaT = def.cura_recarga;
-  const q = def.cura * multVida(state.onda);
-  let algum = false;
-  for (const o of state.inimigos) {
-    if (o === e || o.morto || o.vida >= o.vidaMax) continue;
-    if (Math.hypot(o.x - e.x, o.y - e.y) > def.cura_alcance) continue;
-    o.vida = Math.min(o.vidaMax, o.vida + q);
-    efeito('cura', o.x, o.y - 0.5, { dur: 0.6 });
-    algum = true;
+// A marca é uma posição fixa. Sair dela esquiva o golpe mesmo que o inimigo ainda veja o herói.
+function marcarEspecial(e, a) {
+  const h = state.heroi;
+  const distancia = (x, y) => Math.hypot(e.x - x, e.y - y);
+  const perto = !h.morto && distancia(h.x, h.y) <= a.alcance;
+  if (a.regenera && e.vida > e.vidaMax * (1 - a.regenera)) return [];
+  if (a.cura && !state.inimigos.some(o => o !== e && !o.morto && o.vida < o.vidaMax && distancia(o.x, o.y) <= a.raio)) return [];
+  if (a.faixa) { // O sopro fixa a direção no começo do preparo. Depois dá para esquivar.
+    let dx = MAPA.portao[0] + 0.5 - e.x, dy = MAPA.portao[1] + 0.5 - e.y;
+    if (e.perseguindo && !h.morto && distancia(h.x, h.y) > 0.01) { dx = h.x - e.x; dy = h.y - e.y; }
+    const passo = 1.3 / Math.hypot(dx, dy);
+    return Array.from({ length: a.faixa }, (_, i) => ({ x: e.x + dx * passo * i, y: e.y + dy * passo * i }));
   }
-  if (algum) { efeito('anel', e.x, e.y, { dur: 0.45, r: def.cura_alcance, cor: '#b4dc6a' }); tocar('cura', 0.2); }
+  if (!a.alcance) return [{ x: e.x, y: e.y }];
+  const alvos = perto ? [{ x: h.x, y: h.y }] : [];
+  if (!a.alvos) return alvos;
+  const torres = state.torres.filter(t => t.estado === 'pronta' && !(a.atraso && t.tipo === 'santuario'))
+    .map(t => ({ x: t.cx + 0.5, y: t.cy + 0.5 }))
+    .filter(t => distancia(t.x, t.y) <= a.alcance)
+    .sort((p, q) => distancia(p.x, p.y) - distancia(q.x, q.y));
+  // A teia mira a torre mais próxima. O veneno prioriza o herói e completa a salva nas torres.
+  if (a.atraso && torres.length) return torres.slice(0, a.alvos);
+  for (const t of torres) {
+    if (alvos.length === a.alvos) break;
+    if (alvos.every(m => Math.hypot(t.x - m.x, t.y - m.y) > a.raio)) alvos.push(t);
+  }
+  return alvos;
 }
-function conferirChamado(e, def) {
-  const marcos = [0.75, 0.5, 0.25];
-  while (e.chamados < marcos.length && e.vida / e.vidaMax <= marcos[e.chamados]) {
-    e.chamados++;
+
+function aplicarEspecial(e, def) {
+  const a = def.especial, h = state.heroi;
+  // Mesmo onde dois círculos se sobrepõem, cada alvo só sofre um acerto.
+  const atingiu = (x, y) => e.marcas.some(m => Math.hypot(m.x - x, m.y - y) <= a.raio);
+  for (const m of e.marcas) efeito('anel', m.x, m.y, { dur: 0.45, r: a.raio, cor: a.cor });
+  if (a.dano && atingiu(h.x, h.y)) ferirHeroi(a.dano * tune.golpe_no_heroi);
+  if (a.torre || a.atraso) for (const t of state.torres) {
+    if (!atingiu(t.cx + 0.5, t.cy + 0.5)) continue;
+    if (a.torre) ferirTorre(t, a.torre * tune.golpe_brutos, e);
+    if (a.atraso && t.tipo !== 'santuario' && t.estado === 'pronta') {
+      t.cd += a.atraso;
+      efeito('anel', t.cx + 0.5, t.cy + 0.4, { dur: a.atraso, r: 0.65, cor: a.cor });
+    }
+  }
+  if (a.cura || a.regenera || a.pressa) for (const o of state.inimigos) {
+    if (o.morto || !atingiu(o.x, o.y)) continue;
+    if (a.cura && o !== e && o.vida < o.vidaMax || a.regenera && o === e) {
+      const q = a.regenera ? a.regenera * o.vidaMax : a.cura * multVida(state.onda);
+      o.vida = Math.min(o.vidaMax, o.vida + q);
+      efeito('cura', o.x, o.y - 0.5, { dur: 0.6 });
+    }
+    if (a.pressa && (e.tipo === 'cultista' ? o !== e : o === e)) {
+      o.pressa = a.pressa; o.pressaT = a.duracao;
+    }
+  }
+  if (def.chama && !e.morto) {
     for (let k = 0; k < def.chama; k++) {
       const g = criarInimigo('goblin', e);
-      g.t = Math.max(0, e.t - 0.25 * (k + 1));
+      g.espera = k * 0.24;
     }
-    aviso('O Ogro Rei chama reforços!', e.x, e.y - 1, COR_AVISO.ruim);
-    tocar('rugido', 0.4);
+    aviso('Reforços!', e.x, e.y - 1, COR_AVISO.ruim);
+  }
+  tocar(a.cura || a.regenera ? 'cura' : def.chefe ? 'rugido' : 'magia', 0.2);
+}
+
+/** true enquanto o inimigo se dedica ao especial. O Ogro gasta o chamado ao começar,
+ *  assim o atordoamento cancela de vez os reforços daquele quarto de vida. */
+function usarEspecial(e, def, dt) {
+  const a = def.especial;
+  if (e.preparoT > 0) {
+    e.preparoT = Math.max(0, e.preparoT - dt);
+    if (e.preparoT === 0) {
+      aplicarEspecial(e, def);
+      e.impactoT = 0.3; e.especialT = a.espera; e.marcas = [];
+    }
+    return true;
+  }
+  e.especialT -= dt;
+  if (def.chama) {
+    if (e.chamados >= 3 || e.vida / e.vidaMax > 0.75 - 0.25 * e.chamados) return false;
+    if (e.chamados > 0 && e.especialT > 0) return false;
+  } else if (e.especialT > 0) return false;
+  e.marcas = marcarEspecial(e, a);
+  if (!e.marcas.length) { e.especialT = 0.2; return false; }
+  if (def.chama) e.chamados++;
+  e.preparoT = a.preparo;
+  if (def.chefe) tocar('trompa', 0.35);
+  return true;
+}
+
+// A rota para o herói é comum a todos os terrestres. O mapa do portão continua
+// independente, inclusive para as prévias de obra e para a escolha do alvo das torres.
+function mapaDaCaca(h) {
+  const c = Math.floor(h.x), l = Math.floor(h.y), casa = idx(c, l);
+  const torre = !!state.ob[casa];
+  // O herói pode pisar nas torres. Só as casas vizinhas ao alcance servem de destino.
+  const destinos = torre ? DIRS.map(([x,y]) => [c+x,l+y]).filter(([x,y]) =>
+    dentroCampo(x,y) && chao(x,y) && !state.ob[idx(x,y)] && Math.hypot(x+.5-h.x,y+.5-h.y) <= 1.2
+  ) : [[c,l]];
+  const chave = torre ? casa + '/' + destinos.join('/') : casa;
+  if (!state.caca || state.caca.chave !== chave || state.caca.versao !== state.versao) {
+    state.caca = { chave, versao: state.versao, torre, dist: bfs(state.ob, destinos) };
+  }
+  return state.caca;
+}
+/** Inverta o trecho já em curso sem alterar a posição nem as casas reservadas. */
+function orientarTrecho(e, d) {
+  if (e.voa || d[idx(...e.de)] >= d[idx(...e.para)]) return;
+  if (!e.t) { e.para = e.de; return; }
+  [e.de, e.para] = [e.para, e.de];
+  e.t = 1 - e.t; e.dir = 3 - e.dir;
+  if (DIRS[e.dir][0]) e.lado = DIRS[e.dir][0];
+}
+function retomarMarcha(e) {
+  e.perseguindo = e.lutando = false;
+  e.retomadaT = 4; // dá tempo de voltar a avançar antes de outra distração
+  orientarTrecho(e, state.dist);
+}
+function atualizarPerseguicoes(dt) {
+  const h = state.heroi, raio = tune.raio_perseguicao;
+  let vagas = maxSegura(), caminho = null;
+  const novos = [];
+  for (const e of state.inimigos) {
+    if (e.morto) continue;
+    if (e.retomadaT > 0) e.retomadaT = Math.max(0, e.retomadaT - dt);
+    if (e.perseguindo) e.folego -= dt;
+    const perto = Math.hypot(e.x - h.x, e.y - h.y);
+    if (h.morto || (e.perseguindo && e.folego <= 0) || perto > raio + (e.perseguindo ? 1.25 : 0)) {
+      if (e.perseguindo) retomarMarcha(e);
+      continue;
+    }
+    if (e.retomadaT > 0 || e.espera > 0 || !TABELAS.INIMIGOS[e.tipo].fere) continue;
+    if (!e.perseguindo && (e.atordoadoT > 0 || e.preparoT > 0 || restante(e) > e.limiteCaca)) continue;
+    let custo = perto, contato = tune.heroi_contato;
+    if (!e.voa) {
+      caminho ||= mapaDaCaca(h);
+      const d = caminho.dist;
+      custo = Math.min(d[idx(...e.de)] + e.t, d[idx(...e.para)] + 1 - e.t);
+      // Um desvio longo demais faz o monstro priorizar o portão.
+      if (custo > raio + (e.perseguindo ? 3 : 2)) {
+        if (e.perseguindo) retomarMarcha(e);
+        continue;
+      }
+      if (caminho.torre && custo <= 1) contato = Math.max(contato, 1.2);
+    }
+    const alcance = contato + (e.lutando ? 0.12 : 0);
+    const emContato = perto <= alcance && (e.voa || custo <= 1.5);
+    if (e.perseguindo) {
+      vagas--;
+      e.lutando = emContato;
+      if (!emContato && !e.voa) orientarTrecho(e, caminho.dist);
+    } else novos.push({ e, perto, emContato });
+  }
+  // Conserva quem já assumiu o duelo. Os mais próximos preenchem as vagas restantes.
+  novos.sort((a,b) => a.perto - b.perto);
+  for (const { e, emContato } of novos) {
+    if (vagas <= 0) break;
+    vagas--;
+    // Uma volta em torno do mesmo inimigo não pode prender a onda indefinidamente.
+    // Só distraia o invasor de novo quando estiver 1,5 casa mais perto do portão.
+    e.limiteCaca = restante(e) - 1.5;
+    e.perseguindo = true; e.folego = tune.folego_inimigo;
+    e.atacando = 0; e.lutando = emContato; e.golpeHeroiT = 0.35;
+    if (!emContato && !e.voa) orientarTrecho(e, caminho.dist);
   }
 }
 function atualizarInimigos(dt) {
-  const h = state.heroi, vivo = !h.morto, contato = tune.heroi_contato, max = maxSegura();
-  let segurando = 0;
-  if (vivo) for (const e of state.inimigos) if (e.lutando && !e.morto) segurando++;
+  atualizarPerseguicoes(dt);
   for (const e of state.inimigos) {
     if (e.morto) continue;
     const def = TABELAS.INIMIGOS[e.tipo];
     if (e.flash > 0) e.flash -= dt;
     if (e.lentoT > 0) e.lentoT -= dt;
     if (e.quebraT > 0) e.quebraT -= dt;
+    if (e.pressaT > 0) e.pressaT -= dt;
+    if (e.impactoT > 0) e.impactoT -= dt;
     if (e.espera > 0) { e.espera -= dt; continue; }
     if (e.atordoadoT > 0) { e.atordoadoT -= dt; continue; }
-    if (def.cura) curarVizinhos(e, def, dt);
-    if (def.chama) conferirChamado(e, def);
+    if (def.especial && usarEspecial(e, def, dt)) continue;
+    if (e.lutando) { lutar(e, def, dt); continue; }
     if (e.voa) { moverVoo(e, dt); continue; }
-    const perto = vivo && Math.hypot(e.x - h.x, e.y - h.y);
-    if (e.lutando) { // o herói se afastou ou caiu: o inimigo segue a trilha
-      if (!vivo || perto > contato + 0.5) { e.lutando = false; segurando = Math.max(0, segurando - 1); }
-      else { lutar(e, def, dt); continue; }
-    } else if (vivo && def.fere > 0 && segurando < max && perto <= contato) {
-      e.lutando = true; e.golpeHeroiT = 0.35; segurando++;
-      continue;
-    }
     if (e.atacando) atacar(e, def, dt);
     else moverChao(e, dt);
   }
@@ -982,8 +1161,8 @@ function atualizarInimigos(dt) {
 // ---- Torres em ação -------------------------------------------------------------------------------
 /** Quanto falta para o inimigo chegar ao portão; a torre mira quem está mais perto dele. */
 function restante(e) {
-  if (e.voa) return Math.max(0, 11.3 - e.y);
-  return Math.min(state.dist[idx(e.para[0], e.para[1])], 500) + (1 - e.t);
+  if (e.voa) return Math.hypot(MAPA.portao[0] + 0.5 - e.x, 11.25 - e.y);
+  return Math.min(state.dist[idx(...e.de)] + e.t, state.dist[idx(...e.para)] + 1 - e.t, 500);
 }
 function alvo(ox, oy, alcance, ar) {
   let melhor = null, mv = 1e9;
@@ -1083,6 +1262,7 @@ function disparar(t) {
   return false;
 }
 function atualizarTorres(dt) {
+  const rapidez = ritmoDasTorres();
   for (const t of state.torres) t.pressa = 0;
   for (const a of state.torres) { // santuários: curam e (no Altar) apressam quem está em volta
     if (a.estado !== 'pronta' || a.tipo !== 'santuario') continue;
@@ -1096,7 +1276,7 @@ function atualizarTorres(dt) {
   auraHeroi(dt);
   for (const t of state.torres) {
     if (t.estado !== 'pronta' || t.tipo === 'santuario') continue;
-    t.cd -= dt * (1 + t.pressa);
+    t.cd -= dt * (1 + t.pressa + rapidez);
     if (t.cd > 0) continue;
     if (disparar(t)) { t.cd = dadosTorre(t).recarga; t.tiroT = 0.14; } else t.cd = 0;
   }
@@ -1136,7 +1316,9 @@ function acertar(p, e) {
   if (p.k === 'dardo') { ferir(e, p.dano, { magico: true, heroi: p.heroi }); efeito('estalo', e.x, e.y - 0.35, { dur: 0.25 }); return; }
   ferir(e, p.dano);
   lentificar(e, p.lento, p.lentoT);
-  if (p.quebra) { e.quebra = p.quebra; e.quebraT = p.quebraT; }
+  if (p.quebra && (e.quebraT <= 0 || p.quebra >= e.quebra)) {
+    e.quebra = p.quebra; e.quebraT = Math.max(e.quebraT, p.quebraT);
+  }
   efeito('gelinho', e.x, e.y - 0.3, { dur: 0.25 });
 }
 function pousarPedra(p) {
@@ -1175,7 +1357,12 @@ function gerarOndaSemFim(n) {
     grupos.push({ tipo, n: qtd, cada: S.cada[tipo], espera: 1.2 });
     verba -= qtd * c;
   }
-  if (n % S.chefe_a_cada === 0) grupos.splice(Math.floor(grupos.length / 2), 0, { tipo: 'ogro', n: 1, cada: 1, espera: 2 });
+  const extra = n - totalOndas();
+  if (extra > 0 && extra % S.chefe_a_cada === 0) {
+    const i = (state.fase + extra / S.chefe_a_cada - 1) % TABELAS.FASES.length;
+    grupos.splice(Math.min(3, Math.floor(grupos.length / 2)), 0,
+      { tipo: TABELAS.FASES[i].chefe, n: 1, cada: 1, espera: 2 });
+  }
   return grupos;
 }
 /** Os instantes de entrada de cada inimigo da onda e o portal de cada um (sem portal marcado, eles se revezam). */
@@ -1204,7 +1391,7 @@ function chamarOnda(cedo) {
   events.push({ tipo: 'onda', n: state.onda });
 }
 function fimDaOnda() {
-  const n = state.onda, b = Math.round(tune.bonus_onda + tune.bonus_onda_por_numero * n);
+  const n = state.onda, b = Math.round(tune.bonus_onda + tune.bonus_onda_por_numero * n) + (temTalento('alquimia') ? 5 : 0);
   const xo = Math.round(tune.xp_onda + tune.xp_onda_por_numero * n);
   state.ouro += b;
   ganharXp('ondas', xo);
@@ -1284,6 +1471,7 @@ function largarFase() { if (!state.fim) state.fim = 'largou'; return encerrarFas
 function continuarSemFim() {
   state.fim = ''; state.semFim = true; state.resultado = null;
   state.heroi.vida = Math.min(state.heroi.vida, vidaMaxHeroi()); // o equipamento pode ter mudado na tela de itens
+  state.arcano.mana = Math.min(state.arcano.mana, manaMaxima());
   state.xp = { abates: 0, ondas: 0, vitoria: 0 };
   state.etapa = 'preparo'; state.contagem = tune.pausa_entre_ondas;
 }
@@ -1319,7 +1507,7 @@ function atualizarEfeitos(dt) {
 }
 
 // ---- Comandos do jogador ---------------------------------------------------------------------------
-function escolherPincel(tipo) { state.pincel = tipo; state.sel = null; tocar('clique'); }
+function escolherPincel(tipo) { state.pincel = tipo; fecharFicha(); tocar('clique'); }
 /** Espaço, clique ou toque numa casa: abre a torre que está ali, reergue a ruína ou ergue a torre escolhida. */
 function agirNaCasa(cel) {
   if (!cel) return;
@@ -1339,7 +1527,13 @@ function pedeConfirmacao(cel) {
   const [c, l] = cel;
   return !torreEm(c, l) && !bloqueio(c, l);
 }
+function fecharFicha() {
+  state.sel = state.mira = null;
+  state.fichaFixa = state.armado = '';
+}
 function acionar(b, toque) {
+  if (b.acao === 'magia') { conjurar(b.slot); return; }
+  if (b.acao === 'fecharFicha') { fecharFicha(); tocar('clique'); return; }
   if (toque && (b.acao === 'evoluir' || b.acao === 'vender')) { // o primeiro toque só mostra o que vai acontecer
     const chave = b.acao + (b.ramo === undefined ? '' : b.ramo);
     if (state.armado !== chave) { state.armado = chave; tocar('clique', 0.03); return; }
@@ -1358,7 +1552,7 @@ function acionar(b, toque) {
   tocar('clique', 0.03);
 }
 function clicar(c) {
-  if (c.b === 2) { state.sel = null; state.mira = null; state.armado = ''; return; }
+  if (c.b === 2) { fecharFicha(); return; }
   const b = botaoEm(c.x, c.y);
   if (b) { acionar(b, c.toque); return; }
   const cel = casaNoPonto(c.x, c.y);
@@ -1374,6 +1568,7 @@ function clicar(c) {
   agirNaCasa(cel);
 }
 function tratarEntrada() {
+  ATALHOS_MAGIA.forEach((tecla, i) => { if (pressed('Key' + tecla)) conjurar(i); });
   if (mouse.mexeu) { mouse.mexeu = false; state.mouseT = state.t; }
   for (let k = 1; k <= 6; k++) if (pressed('Digit' + k) || pressed('Numpad' + k)) escolherPincel(ORDEM_TORRES[k - 1]);
   if (pressed('KeyN')) chamarOnda(true);
@@ -1383,7 +1578,7 @@ function tratarEntrada() {
   if (pressed('KeyZ')) pedirEvolucao(torreSelecionada(), 0);
   if (pressed('KeyX')) pedirEvolucao(torreSelecionada(), 1);
   if (pressed('KeyV') || pressed('Delete') || pressed('Backspace')) venderSelecao();
-  if (pressed('Escape')) { state.sel = null; state.mira = null; }
+  if (pressed('Escape')) fecharFicha();
   if (pressed('KeyH')) { state.sel = heroiSelecionado() ? null : { k: 'heroi' }; state.mira = null; }
   // o herói anda pelas setas (ou WASD) e pelo controle redondo da tela
   const kx = (down.has('ArrowRight') || down.has('KeyD') ? 1 : 0) - (down.has('ArrowLeft') || down.has('KeyA') ? 1 : 0);
@@ -1405,6 +1600,7 @@ function atualizarJogo(dt) {
 function simular(dt) {
   state.t += dt;
   atualizarOnda(dt);
+  atualizarPoderes(dt);
   atualizarObras(dt);
   atualizarHeroi(dt);
   atualizarItens(dt);
@@ -1429,9 +1625,10 @@ function dicaAtual() {
       return toque ? 'Pronto? Toque em Chamar para trazer a onda 1.' : 'Pronto? Aperte N ou o botão Chamar para trazer a onda 1.';
     }
     const novos = s.proxima.map(g => g.tipo).filter(tipo => !s.vistos[tipo]);
-    if (novos.includes('ogro')) return 'O Ogro Rei vem aí: derruba paredes e chama goblins quando apanha.';
+    const chefe = s.proxima.find(g => TABELAS.INIMIGOS[g.tipo].chefe);
+    if (chefe) return TABELAS.INIMIGOS[chefe.tipo].nome + ' vem aí! ' + TABELAS.INIMIGOS[chefe.tipo].texto;
     if (novos.includes('orc')) return 'Orcs derrubam a parede que os faz dar a volta. A ruína vira brecha: reerga-a.';
-    if (novos.includes('morcego')) return 'Morcegos voam reto até o portão. Só Arqueiros, Gelo e Raio os acertam.';
+    if (novos.includes('morcego')) return 'Morcegos mergulham no herói. Atraia-os para perto de Arqueiros, Gelo ou Raio.';
     if (novos.includes('esqueleto')) return 'Esqueletos têm escudo. Raio e Balestra passam por ele.';
     if (novos.includes('xama')) return 'Xamãs curam quem está perto. Derrube-os primeiro.';
     if (novos.includes('lobo')) return 'Lobos são rápidos: caminho longo e Gelo os seguram.';
@@ -1443,7 +1640,7 @@ function dicaAtual() {
   const h = s.heroi;
   if (h.morto) return 'O herói caiu. Ele volta no portão em ' + Math.max(1, Math.ceil(h.renascerT)) + ' s.';
   if (s.ruinas.length) return 'Uma torre caiu e abriu uma brecha. ' + verbo + ' na ruína para reerguê-la!';
-  if (s.fase === 0 && s.onda === 1 && s.agendaT < 9) return 'O herói e as torres atacam sozinhos. Leve o herói para perto da trilha.';
+  if (s.fase === 0 && s.onda === 1 && s.agendaT < 9) return 'O sinal ! indica perseguição. Atraia os monstros para o alcance das torres.';
   if (s.fase === 0 && s.onda === 2 && s.agendaT < 9) return 'Cada abate e cada onda dão experiência. Entre as fases, ela evolui o herói.';
   return '';
 }

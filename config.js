@@ -13,7 +13,7 @@ window.CONFIG = {
   // ---- Economia e ritmo (o ouro do começo de cada fase fica em TABELAS.FASES) ---------------
   vidas_iniciais: { value: 20, min: 1, max: 50, step: 1 },           // vidas do castelo em cada fase
   pausa_entre_ondas: { value: 25, min: 5, max: 60, step: 1 },        // s até a próxima onda partir sozinha (a 1ª espera você)
-  bonus_chamar_cedo: { value: 1, min: 0, max: 5, step: 0.25 },       // ouro por segundo de pausa que sobra ao chamar a onda
+  bonus_chamar_cedo: { value: 0.5, min: 0, max: 5, step: 0.25 },       // ouro por segundo de pausa que sobra ao chamar a onda
   bonus_onda: { value: 10, min: 0, max: 60, step: 1 },               // ouro fixo por onda vencida
   bonus_onda_por_numero: { value: 2, min: 0, max: 10, step: 1 },     // mais este tanto vezes o número da onda
   ouro_abates: { value: 1, min: 0.25, max: 3, step: 0.05 },          // multiplica o ouro de cada abate
@@ -34,9 +34,12 @@ window.CONFIG = {
   heroi_passo: { value: 2.8, min: 1, max: 6, step: 0.1 },            // casas por segundo
   heroi_renascer: { value: 8, min: 1, max: 30, step: 0.5 },          // s até o herói caído voltar no portão
   heroi_segura: { value: 2, min: 0, max: 6, step: 1 },               // inimigos que param para lutar com ele de uma vez
-  heroi_contato: { value: 0.55, min: 0.2, max: 1.5, step: 0.05 },    // casas: a distância em que um inimigo para e briga
+  heroi_contato: { value: 0.75, min: 0.2, max: 1.5, step: 0.05 },    // casas: a distância em que um inimigo para e briga
   dano_heroi: { value: 1, min: 0.3, max: 3, step: 0.05 },            // multiplica o dano do herói
-  golpe_no_heroi: { value: 1, min: 0.2, max: 4, step: 0.05 },        // multiplica o dano que os inimigos fazem nele
+  raio_perseguicao: { value: 2.5, min: 1, max: 5, step: 0.25 },       // casas até o herói para iniciar a caçada
+  folego_inimigo: { value: 6, min: 2, max: 12, step: 0.5 },           // segundos antes de voltar ao ataque ao portão
+  passo_perseguicao: { value: 1.25, min: 1, max: 2, step: 0.05 },      // multiplicador de velocidade durante a aproximação
+  golpe_no_heroi: { value: 1.3, min: 0.2, max: 4, step: 0.05 },        // multiplica o dano que os inimigos fazem nele
   ritmo_golpe_heroi: { value: 1.0, min: 0.3, max: 3, step: 0.05 },   // s entre dois golpes de um inimigo comum nele
   joystick_zona_morta: { value: 0.15, min: 0, max: 0.6, step: 0.05 }, // fração do círculo que ainda não anda
 
@@ -65,12 +68,12 @@ window.CONFIG = {
   defesa_meia: { value: 60, min: 10, max: 300, step: 5 },            // a defesa que corta pela metade o dano no herói
 
   // ---- Inimigos ---------------------------------------------------------------------------
-  vida_inimigos: { value: 1, min: 0.3, max: 3, step: 0.05 },         // multiplica a vida de todos
+  vida_inimigos: { value: 1.15, min: 0.3, max: 3, step: 0.05 },         // multiplica a vida de todos
   vida_por_onda: { value: 0.1, min: 0, max: 0.5, step: 0.01 },       // +10% de vida a cada onda dentro da fase
   vida_sem_fim: { value: 0.09, min: 0, max: 0.3, step: 0.01 },       // crescimento composto por onda no modo sem fim
   velocidade_inimigos: { value: 1, min: 0.5, max: 2, step: 0.05 },   // multiplica a velocidade de todos
   ritmo_entrada: { value: 1, min: 0.3, max: 3, step: 0.05 },         // multiplica o intervalo entre dois inimigos de um grupo
-  golpe_brutos: { value: 1, min: 0.2, max: 4, step: 0.05 },          // multiplica o dano dos brutos nas torres
+  golpe_brutos: { value: 1.2, min: 0.2, max: 4, step: 0.05 },          // multiplica o dano dos brutos nas torres
   parede_vale_orc: { value: 7, min: 2, max: 30, step: 1 },           // casas de volta que fazem o orc preferir derrubar uma torre
   parede_vale_chefe: { value: 4, min: 2, max: 30, step: 1 },         // o mesmo para o Ogro Rei
   aviso_portal: { value: 1.2, min: 0, max: 4, step: 0.1 },           // s que um bruto fica anunciado no portal antes de entrar
@@ -167,24 +170,59 @@ window.TABELAS = {
     },
   },
 
-  // ---- Os inimigos: vida na onda 1 da primeira fase (o Ogro Rei: a vida dele, sempre), velocidade
-  //      em casas/s, armadura (tirada de cada golpe físico), ouro por abate (a experiência sai dele),
-  //      vidas que tira ao passar pelo portão e fere: o golpe no herói quando para para lutar.
+  // ---- Inimigos. A vida dos chefes já considera a fase. Velocidade e raios em casas,
+  //      espera e preparo em segundos. O especial fixa os alvos antes do impacto.
   INIMIGOS: {
-    goblin: { nome: 'Goblin', vida: 30, vel: 1.0, armadura: 0, ouro: 3, vidas: 1, fere: 5,
-      texto: 'Pequeno e teimoso. Segue o labirinto.' },
+    goblin: { nome: 'Goblin', vida: 30, vel: 1, armadura: 0, ouro: 3, vidas: 1, fere: 5,
+      texto: 'Alongue a trilha para os arqueiros acertarem o bando.' },
     lobo: { nome: 'Lobo', vida: 22, vel: 1.9, armadura: 0, ouro: 2, vidas: 1, fere: 4,
-      texto: 'Muito rápido. Caminho longo e gelo o seguram.' },
-    orc: { nome: 'Orc', vida: 150, vel: 0.65, armadura: 2, ouro: 9, vidas: 2, bruto: true, golpe: 12, golpe_recarga: 1.0, fere: 12,
-      texto: 'Bruto: derruba a parede que o faz dar a volta.' },
+      texto: 'Muito rápido. Cubra as curvas com gelo.' },
+    orc: { nome: 'Orc', vida: 150, vel: 0.65, armadura: 2, ouro: 9, vidas: 2, bruto: true, golpe: 12, golpe_recarga: 1, fere: 12,
+      texto: 'Abre atalhos a golpes. Use Guardas nas paredes.' },
     esqueleto: { nome: 'Esqueleto', vida: 62, vel: 0.8, armadura: 3, ouro: 5, vidas: 1, fere: 7,
-      texto: 'O escudo tira 3 de cada golpe. Use golpes pesados ou raio.' },
-    morcego: { nome: 'Morcego', vida: 26, vel: 1.3, armadura: 0, ouro: 3, vidas: 1, voa: true, fere: 0,
-      texto: 'Voa reto por cima do labirinto, do portal ao portão.' },
-    xama: { nome: 'Xamã', vida: 60, vel: 0.8, armadura: 0, ouro: 8, vidas: 2, fere: 3, cura: 12, cura_recarga: 2.5, cura_alcance: 1.6,
-      texto: 'Cura quem está perto dele. Derrube-o primeiro.' },
-    ogro: { nome: 'Ogro Rei', vida: 4200, vel: 0.45, armadura: 4, ouro: 120, vidas: 10, bruto: true, chefe: true, fere: 45,
-      golpe: 60, golpe_recarga: 1.2, chama: 3, texto: 'Chefe. Derruba paredes e chama goblins quando apanha.' },
+      texto: 'O escudo corta 3 de dano físico. Use Raio ou Balestra.' },
+    morcego: { nome: 'Morcego', vida: 26, vel: 1.3, armadura: 0, ouro: 3, vidas: 1, voa: true, fere: 4,
+      texto: 'Mergulha no herói. Atraia-o para perto dos arqueiros.' },
+    xama: { nome: 'Xamã', vida: 60, vel: 0.8, armadura: 0, ouro: 8, vidas: 2, fere: 3,
+      especial: { nome: 'Cura tribal', espera: 2, preparo: 0.65, raio: 1.6, cura: 12, cor: '#b4dc6a' },
+      texto: 'Cura os aliados próximos. Isole-o com o herói.' },
+    javali: { nome: 'Javali ruivo', vida: 52, vel: 1.05, armadura: 1, ouro: 4, vidas: 1, fere: 8,
+      especial: { nome: 'Disparada', espera: 3, preparo: 0.8, raio: 0.5, pressa: 2.3, duracao: 1.7, cor: '#ffd279' },
+      texto: 'Arranca em disparada. Bloqueie-o com o herói ou use gelo.' },
+    lodo: { nome: 'Lodo de rio', vida: 86, vel: 0.76, armadura: 0, ouro: 6, vidas: 1, fere: 6,
+      especial: { nome: 'Recompor', espera: 3, preparo: 0.85, raio: 0.6, regenera: 0.25, cor: '#bef560' },
+      texto: 'Recupera 25% da vida. Concentre os ataques.' },
+    sentinela: { nome: 'Sentinela', vida: 102, vel: 0.72, armadura: 6, ouro: 8, vidas: 2, fere: 11, baixaEscudo: true,
+      texto: 'Baixa o escudo no corpo a corpo. Intercepte com o herói.' },
+    bruxa: { nome: 'Bruxa do brejo', vida: 70, vel: 0.83, armadura: 0, ouro: 8, vidas: 2, fere: 4,
+      especial: { nome: 'Mau-olhado', espera: 3.1, preparo: 1.15, raio: 0.85, alcance: 3.3, dano: 24, cor: '#ff82cf' },
+      texto: 'Marca o chão sob o herói. Saia do círculo rosa.' },
+    espectro: { nome: 'Espectro', vida: 48, vel: 1.14, armadura: 4, ouro: 6, vidas: 2, fere: 8, voa: true,
+      texto: 'Voa com armadura. Raio e Gelo atravessam o véu.' },
+    cultista: { nome: 'Cultista', vida: 85, vel: 0.82, armadura: 1, ouro: 9, vidas: 2, fere: 8,
+      especial: { nome: 'Fervor', espera: 3.4, preparo: 1.1, raio: 2, pressa: 1.6, duracao: 2.5, cor: '#ffad54' },
+      texto: 'Acelera aliados no círculo. Separe o grupo com gelo.' },
+
+    cervo: { nome: 'Galhardo', vida: 335, vel: 0.72, armadura: 1, ouro: 24, vidas: 3, fere: 12, chefe: true,
+      especial: { nome: 'Galope real', espera: 4, preparo: 1.3, raio: 1.05, dano: 20, pressa: 2.4, duracao: 1.7, cor: '#ffae43' },
+      texto: 'Saia do círculo da pisada. Use gelo durante o galope.' },
+    hidra: { nome: 'Hidra do Vau', vida: 936, vel: 0.6, armadura: 1, ouro: 38, vidas: 4, fere: 16, chefe: true,
+      especial: { nome: 'Triplo veneno', espera: 4.2, preparo: 1.4, raio: 0.74, alcance: 3, alvos: 3, dano: 30, torre: 14, cor: '#b6f558' },
+      texto: 'Cospe em até três alvos. Saia das marcas verdes.' },
+    colosso: { nome: 'Colosso de Cobre', vida: 1680, vel: 0.5, armadura: 6, ouro: 55, vidas: 5, fere: 24, chefe: true,
+      bruto: true, golpe: 30, golpe_recarga: 1.5, abreNucleo: true,
+      especial: { nome: 'Abalo sísmico', espera: 4.7, preparo: 1.7, raio: 1.65, dano: 40, torre: 30, cor: '#ffa65c' },
+      texto: 'Esmaga torres. Perde a armadura ao preparar o abalo.' },
+    matriarca: { nome: 'Mãe das Teias', vida: 2928, vel: 0.65, armadura: 3, ouro: 70, vidas: 6, fere: 22, chefe: true,
+      especial: { nome: 'Casulo', espera: 3.6, preparo: 1.25, raio: 1.45, alcance: 3, alvos: 1, atraso: 1.8, dano: 28, cor: '#ebb2ff' },
+      texto: 'A teia atrasa disparos. Espalhe as torres e saia da marca.' },
+    draco: { nome: 'Draco Boreal', vida: 2682, vel: 0.45, armadura: 2, ouro: 90, vidas: 7, fere: 24, voa: true, chefe: true,
+      especial: { nome: 'Bafo polar', espera: 4.1, preparo: 1.5, raio: 1, faixa: 3, dano: 42, torre: 20, cor: '#89edff' },
+      texto: 'Mira o sopro em quem persegue. Saia da faixa de gelo e use Raio.' },
+    ogro: { nome: 'Ogro Rei', vida: 6300, vel: 0.45, armadura: 4, ouro: 120, vidas: 10, bruto: true, chefe: true, fere: 45,
+      golpe: 60, golpe_recarga: 1.2, chama: 3,
+      especial: { nome: 'Rugido de guerra', espera: 5, preparo: 1.5, raio: 1.85, dano: 52, torre: 28, cor: '#ff745b' },
+      texto: 'A cada 25% de vida perdida, atordoe-o no rugido para impedir reforços.' },
   },
 
   // ---- As fases, em ordem: vencer uma abre a seguinte. mapa: 12 linhas de 11 casas, de cima para
@@ -195,7 +233,7 @@ window.TABELAS = {
   //      antes do grupo; portal: o número do portal (0, 1); sem ele, os dois portais se revezam.
   FASES: [
     {
-      nome: 'Clareira', bioma: 'clareira', ouro: 120, vida: 1.0,
+      nome: 'Clareira', bioma: 'clareira', chefe: 'cervo', ouro: 120, vida: 1.0,
       texto: 'Os goblins saem do bosque. Erga o primeiro labirinto.',
       mapa: [
         '.....P.....',
@@ -215,13 +253,13 @@ window.TABELAS = {
         [{ tipo: 'goblin', n: 6, cada: 1.3 }],
         [{ tipo: 'goblin', n: 8, cada: 1.1 }],
         [{ tipo: 'goblin', n: 6, cada: 1.1 }, { tipo: 'lobo', n: 5, cada: 0.7, espera: 2 }],
-        [{ tipo: 'lobo', n: 8, cada: 0.6 }, { tipo: 'goblin', n: 8, cada: 0.8, espera: 2 }],
+        [{ tipo: 'lobo', n: 8, cada: 0.6 }, { tipo: 'javali', n: 4, cada: 1.2, espera: 2 }],
         [{ tipo: 'goblin', n: 10, cada: 0.8 }, { tipo: 'lobo', n: 8, cada: 0.5, espera: 2 },
-          { tipo: 'goblin', n: 6, cada: 0.7, espera: 1.5 }],
+          { tipo: 'cervo', n: 1, cada: 1, espera: 1.5 }],
       ],
     },
     {
-      nome: 'Vau do Rio', bioma: 'vau', ouro: 140, vida: 1.1,
+      nome: 'Vau do Rio', bioma: 'vau', chefe: 'hidra', ouro: 140, vida: 1.1,
       texto: 'O rio só se cruza nos dois vaus. Orcs e morcegos aparecem.',
       mapa: [
         '..P........',
@@ -240,16 +278,16 @@ window.TABELAS = {
       ondas: [
         [{ tipo: 'goblin', n: 8, cada: 1.0 }, { tipo: 'lobo', n: 4, cada: 0.7, espera: 2 }],
         [{ tipo: 'goblin', n: 6, cada: 1.0 }, { tipo: 'orc', n: 2, cada: 4, espera: 1.5 }],
-        [{ tipo: 'lobo', n: 10, cada: 0.55 }, { tipo: 'goblin', n: 6, cada: 0.8, espera: 2 }],
+        [{ tipo: 'lobo', n: 10, cada: 0.55 }, { tipo: 'lodo', n: 3, cada: 1.3, espera: 2 }],
         [{ tipo: 'morcego', n: 6, cada: 1.0 }, { tipo: 'goblin', n: 8, cada: 0.8, espera: 1.5 }],
         [{ tipo: 'orc', n: 3, cada: 3 }, { tipo: 'lobo', n: 8, cada: 0.5, espera: 1.5 },
           { tipo: 'morcego', n: 4, cada: 0.8, espera: 1.5 }],
-        [{ tipo: 'goblin', n: 12, cada: 0.6 }, { tipo: 'orc', n: 3, cada: 2.5, espera: 1 },
-          { tipo: 'morcego', n: 6, cada: 0.7, espera: 1.5 }],
+        [{ tipo: 'lodo', n: 4, cada: 1.1 }, { tipo: 'hidra', n: 1, cada: 1, espera: 1 },
+          { tipo: 'morcego', n: 5, cada: 0.7, espera: 1.5 }],
       ],
     },
     {
-      nome: 'Pedreira', bioma: 'pedreira', ouro: 160, vida: 1.25,
+      nome: 'Pedreira', bioma: 'pedreira', chefe: 'colosso', ouro: 160, vida: 1.5,
       texto: 'Rochas no caminho, esqueletos de escudo e xamãs que curam.',
       mapa: [
         '........P..',
@@ -269,16 +307,16 @@ window.TABELAS = {
         [{ tipo: 'esqueleto', n: 5, cada: 1.5 }, { tipo: 'goblin', n: 6, cada: 0.8, espera: 1.5 }],
         [{ tipo: 'goblin', n: 8, cada: 0.8 }, { tipo: 'xama', n: 1, cada: 1, espera: 0.5 },
           { tipo: 'goblin', n: 6, cada: 0.8, espera: 0.5 }],
-        [{ tipo: 'esqueleto', n: 8, cada: 1.1 }, { tipo: 'lobo', n: 8, cada: 0.5, espera: 2 }],
+        [{ tipo: 'sentinela', n: 4, cada: 1.4 }, { tipo: 'lobo', n: 8, cada: 0.5, espera: 2 }],
         [{ tipo: 'orc', n: 3, cada: 3 }, { tipo: 'xama', n: 1, cada: 1, espera: 0.5 },
           { tipo: 'esqueleto', n: 6, cada: 1.0, espera: 1 }],
         [{ tipo: 'morcego', n: 8, cada: 0.7 }, { tipo: 'esqueleto', n: 8, cada: 0.9, espera: 1.5 }],
         [{ tipo: 'esqueleto', n: 8, cada: 0.9 }, { tipo: 'xama', n: 2, cada: 2.5, espera: 0.5 },
-          { tipo: 'orc', n: 3, cada: 2.5, espera: 1.5 }, { tipo: 'lobo', n: 10, cada: 0.45, espera: 2 }],
+          { tipo: 'colosso', n: 1, cada: 1, espera: 1.5 }, { tipo: 'javali', n: 5, cada: 0.9, espera: 2 }],
       ],
     },
     {
-      nome: 'Pântano', bioma: 'pantano', ouro: 180, vida: 1.4,
+      nome: 'Pântano', bioma: 'pantano', chefe: 'matriarca', ouro: 180, vida: 1.68,
       texto: 'Dois portais: os inimigos chegam pelos dois lados.',
       mapa: [
         '..P.....P..',
@@ -295,21 +333,21 @@ window.TABELAS = {
         '.....G.....',
       ],
       ondas: [
-        [{ tipo: 'goblin', n: 12, cada: 0.7 }],
+        [{ tipo: 'goblin', n: 8, cada: 0.7 }, { tipo: 'bruxa', n: 2, cada: 1.2 }],
         [{ tipo: 'lobo', n: 10, cada: 0.5 }, { tipo: 'esqueleto', n: 4, cada: 1.2, espera: 1.5, portal: 0 }],
         [{ tipo: 'orc', n: 2, cada: 3, portal: 1 }, { tipo: 'xama', n: 2, cada: 2, espera: 0.5, portal: 0 },
           { tipo: 'goblin', n: 10, cada: 0.6, espera: 1 }],
         [{ tipo: 'morcego', n: 10, cada: 0.6 }, { tipo: 'esqueleto', n: 6, cada: 1.0, espera: 1.5, portal: 1 }],
         [{ tipo: 'esqueleto', n: 8, cada: 0.9 }, { tipo: 'orc', n: 3, cada: 2.5, espera: 1.5, portal: 0 },
           { tipo: 'lobo', n: 10, cada: 0.45, espera: 1.5 }],
-        [{ tipo: 'xama', n: 2, cada: 2 }, { tipo: 'goblin', n: 14, cada: 0.5, espera: 0.5 },
+        [{ tipo: 'xama', n: 2, cada: 2 }, { tipo: 'lodo', n: 5, cada: 1, espera: 0.5 },
           { tipo: 'morcego', n: 6, cada: 0.7, espera: 1.5 }],
-        [{ tipo: 'orc', n: 4, cada: 2.2 }, { tipo: 'esqueleto', n: 10, cada: 0.8, espera: 1.5 },
-          { tipo: 'xama', n: 2, cada: 2, espera: 0.5 }, { tipo: 'lobo', n: 12, cada: 0.4, espera: 2 }],
+        [{ tipo: 'orc', n: 3, cada: 2.2 }, { tipo: 'bruxa', n: 3, cada: 1.4, espera: 1.5 },
+          { tipo: 'matriarca', n: 1, cada: 1, espera: 1 }, { tipo: 'lobo', n: 10, cada: 0.4, espera: 2 }],
       ],
     },
     {
-      nome: 'Passo Nevado', bioma: 'neve', ouro: 200, vida: 1.6,
+      nome: 'Passo Nevado', bioma: 'neve', chefe: 'draco', ouro: 200, vida: 1.92,
       texto: 'Um desfiladeiro estreito e um castelo no canto.',
       mapa: [
         '.....P.....',
@@ -326,7 +364,7 @@ window.TABELAS = {
         '.G.........',
       ],
       ondas: [
-        [{ tipo: 'lobo', n: 12, cada: 0.45 }, { tipo: 'goblin', n: 8, cada: 0.7, espera: 1.5 }],
+        [{ tipo: 'lobo', n: 12, cada: 0.45 }, { tipo: 'espectro', n: 4, cada: 1.1, espera: 1.5 }],
         [{ tipo: 'esqueleto', n: 10, cada: 0.9 }, { tipo: 'xama', n: 1, cada: 1, espera: 0.5 }],
         [{ tipo: 'orc', n: 4, cada: 2.5 }, { tipo: 'morcego', n: 8, cada: 0.6, espera: 1.5 }],
         [{ tipo: 'goblin', n: 14, cada: 0.5 }, { tipo: 'xama', n: 2, cada: 2, espera: 0.5 },
@@ -335,11 +373,11 @@ window.TABELAS = {
         [{ tipo: 'orc', n: 5, cada: 2.2 }, { tipo: 'xama', n: 2, cada: 2, espera: 0.5 },
           { tipo: 'esqueleto', n: 10, cada: 0.8, espera: 1.5 }],
         [{ tipo: 'lobo', n: 14, cada: 0.4 }, { tipo: 'orc', n: 4, cada: 2, espera: 1.5 },
-          { tipo: 'morcego', n: 10, cada: 0.5, espera: 1.5 }, { tipo: 'esqueleto', n: 10, cada: 0.7, espera: 1.5 }],
+          { tipo: 'draco', n: 1, cada: 1, espera: 1.5 }, { tipo: 'espectro', n: 5, cada: 0.9, espera: 1.5 }],
       ],
     },
     {
-      nome: 'Covil do Ogro', bioma: 'covil', ouro: 230, vida: 1.8,
+      nome: 'Covil do Ogro', bioma: 'covil', chefe: 'ogro', ouro: 230, vida: 2.16,
       texto: 'Dois portais, e o Ogro Rei na última onda.',
       mapa: [
         '.P.......P.',
@@ -356,7 +394,7 @@ window.TABELAS = {
         '.....G.....',
       ],
       ondas: [
-        [{ tipo: 'goblin', n: 16, cada: 0.5 }],
+        [{ tipo: 'goblin', n: 6, cada: 0.5 }, { tipo: 'cultista', n: 2, cada: 1.2 }, { tipo: 'goblin', n: 6, cada: 0.5 }],
         [{ tipo: 'esqueleto', n: 10, cada: 0.8 }, { tipo: 'xama', n: 2, cada: 2, espera: 0.5 }],
         [{ tipo: 'orc', n: 4, cada: 2.2 }, { tipo: 'lobo', n: 12, cada: 0.4, espera: 1.5 }],
         [{ tipo: 'morcego', n: 12, cada: 0.5 }, { tipo: 'esqueleto', n: 10, cada: 0.8, espera: 1.5 }],
@@ -364,11 +402,11 @@ window.TABELAS = {
           { tipo: 'goblin', n: 12, cada: 0.5, espera: 1 }],
         [{ tipo: 'lobo', n: 16, cada: 0.35 }, { tipo: 'morcego', n: 10, cada: 0.5, espera: 1.5 },
           { tipo: 'esqueleto', n: 10, cada: 0.7, espera: 1.5 }],
-        [{ tipo: 'esqueleto', n: 12, cada: 0.7 }, { tipo: 'orc', n: 6, cada: 1.8, espera: 1.5 },
+        [{ tipo: 'sentinela', n: 7, cada: 0.9 }, { tipo: 'orc', n: 6, cada: 1.8, espera: 1.5 },
           { tipo: 'xama', n: 3, cada: 1.8, espera: 0.5 }, { tipo: 'lobo', n: 12, cada: 0.4, espera: 1.5 }],
         [{ tipo: 'goblin', n: 12, cada: 0.5 }, { tipo: 'orc', n: 4, cada: 2, espera: 1 },
-          { tipo: 'xama', n: 2, cada: 2, espera: 0.5 }, { tipo: 'ogro', n: 1, cada: 1, espera: 2, portal: 0 },
-          { tipo: 'esqueleto', n: 10, cada: 0.8, espera: 3 }],
+          { tipo: 'cultista', n: 2, cada: 2, espera: 0.5 }, { tipo: 'ogro', n: 1, cada: 1, espera: 2, portal: 0 },
+          { tipo: 'goblin', n: 12, cada: 0.6, espera: 3 }],
       ],
     },
   ],
@@ -385,11 +423,16 @@ window.TABELAS = {
     mestria: 5,
     atributo_max: 8,
     racas: {
-      humano: { nome: 'Humano', lema: 'Versátil: aprende com tudo.', xp: 1.2 },
+      humano: { nome: 'Humano', lema: 'Aprende com cada batalha.', xp: 1.2 },
       anao: { nome: 'Anão', lema: 'Duro como a pedra.', vida_heroi: 1.3 },
       elfo: { nome: 'Elfo', lema: 'Ágil e de olhar longe.', passo: 1.3, alcance: 1.15 },
-      gnomo: { nome: 'Gnomo', lema: 'Engenhoso: gasta pouco.', custo: 0.9 },
+      gnomo: { nome: 'Gnomo', lema: 'Aproveita cada lasca de madeira.', custo: 0.9 },
       meioorc: { nome: 'Meio-orc', lema: 'Braço forte na briga.', dano: 1.25 },
+      dracano: { nome: 'Dracano', lema: 'Pele de escamas, punhos de brasa.', dano: 1.15, vida_heroi: 1.10 },
+      vulpino: { nome: 'Vulpino', lema: 'Golpeia e escapa num salto.', ritmo: 1.15, passo: 1.15 },
+      silvano: { nome: 'Silvano', lema: 'Vê longe e decifra os rastros.', alcance: 1.10, xp: 1.10 },
+      nereida: { nome: 'Nereida', lema: 'Fortalece as torres com coral.', alcance_torres: 1.06, vida_torres: 1.15 },
+      forjado: { nome: 'Forjado', lema: 'Traz uma forja no peito.', dano_torres: 1.08, martelo: 1.20 },
     },
     atributos: {
       forca: { nome: 'Força', curto: 'dano do herói' },
@@ -424,8 +467,12 @@ window.TABELAS = {
   //      stats: o valor-base de cada atributo (pct: em %). Cada modelo pesa os atributos com st.
   //      O nome da arma segue a classe do herói (armas); qualidade é o adjetivo de cada raridade.
   ITENS: {
-    drop: { goblin: 0.05, lobo: 0.04, orc: 0.14, esqueleto: 0.09, morcego: 0.06, xama: 0.14, ogro: 1 },
-    drop_min: { ogro: 2 },
+    drop: {
+      goblin: 0.05, lobo: 0.04, orc: 0.14, esqueleto: 0.09, morcego: 0.06, xama: 0.14,
+      javali: 0.08, lodo: 0.07, sentinela: 0.14, bruxa: 0.13, espectro: 0.10, cultista: 0.15,
+      cervo: 1, hidra: 1, colosso: 1, matriarca: 1, draco: 1, ogro: 1,
+    },
+    drop_min: { cervo: 1, hidra: 1, colosso: 2, matriarca: 2, draco: 2, ogro: 2 },
     vitoria_min: 1, // o baú da vitória: incomum ou melhor
     raridades: [
       { nome: 'Comum', cor: '#c3cad8', rampa: 'pedra', mult: 1, peso: 62, extras: 0 },
@@ -441,28 +488,74 @@ window.TABELAS = {
       passo: { nome: 'passo do herói', base: 5, pct: true },
       torres: { nome: 'dano das torres', base: 4, pct: true },
       xp: { nome: 'experiência', base: 6, pct: true },
+      mana: { nome: 'mana máxima', base: 6 },
+      magia: { nome: 'potência mágica', base: 5, pct: true },
     },
+    // As duas faixas se somam. A quinta peça é opcional, deixando lugar para uma relíquia.
+    conjuntos: {
+      bosque: { nome: 'Bosque', rampa: 'folha', bonus: { 2: { passo: 10 }, 4: { ritmo: 20 } } },
+      brasa: { nome: 'Brasa', rampa: 'escama', bonus: { 2: { dano: 12 }, 4: { dano: 24 } } },
+      mare: { nome: 'Maré', rampa: 'mare', bonus: { 2: { mana: 16 }, 4: { magia: 25 } } },
+      forja: { nome: 'Forja', rampa: 'ouro', bonus: { 2: { defesa: 10 }, 4: { torres: 20 } } },
+      lua: { nome: 'Lua', rampa: 'roxo', bonus: { 2: { xp: 15 }, 4: { vida: 50 } } },
+    },
+    // Modelos com chefe são relíquias. Cada guardião deixa a sua e o Ogro Rei pode deixar qualquer uma.
     slots: {
       arma: { nome: 'Arma', bases: {
         leve: { adj: ['Leve', 'Leve'], st: { ritmo: 1.2, dano: 0.5 } },
         firme: { adj: ['', ''], st: { dano: 1.1 } },
-        pesada: { adj: ['Pesado', 'Pesada'], st: { dano: 1.7, ritmo: -0.4 } } } },
+        pesada: { adj: ['Pesado', 'Pesada'], st: { dano: 1.7, ritmo: -0.4 } },
+        espinho: { nome: 'de Espinho', conjunto: 'bosque', st: { ritmo: 1, passo: 0.6 } },
+        faisca: { nome: 'de Faísca', conjunto: 'brasa', st: { dano: 1.3, vida: 0.4 } },
+        ressaca: { nome: 'de Ressaca', conjunto: 'mare', st: { magia: 1.2, dano: 0.5 } },
+        bigorna: { nome: 'da Bigorna', conjunto: 'forja', st: { torres: 1, dano: 0.6 } },
+        eclipse: { nome: 'do Eclipse', conjunto: 'lua', st: { ritmo: 0.7, xp: 0.8 } },
+        presaDraco: { nome: 'do Draco Boreal', chefe: 'draco', rampa: 'gelo', st: { dano: 1.3, ritmo: 0.6, magia: 0.7 } },
+      } },
       elmo: { nome: 'Cabeça', bases: {
         capuz: { nome: 'Capuz', g: 'm', st: { vida: 0.7, passo: 0.5 } },
         elmo: { nome: 'Elmo', g: 'm', st: { defesa: 1 } },
-        chifres: { nome: 'Elmo de Chifres', g: 'm', st: { vida: 0.6, defesa: 0.8 } } } },
+        chifres: { nome: 'Elmo de Chifres', g: 'm', st: { vida: 0.6, defesa: 0.8 } },
+        capuzBosque: { nome: 'Capuz de Hera', conjunto: 'bosque', st: { passo: 0.7, ritmo: 0.5 } },
+        crista: { nome: 'Crista de Fogo', conjunto: 'brasa', st: { defesa: 0.8, dano: 0.5 } },
+        diadema: { nome: 'Tiara de Coral', conjunto: 'mare', st: { mana: 1.2, vida: 0.4 } },
+        viseira: { nome: 'Visor de Latão', conjunto: 'forja', st: { defesa: 1.1, torres: 0.4 } },
+        capuzLua: { nome: 'Capuz de Névoa', conjunto: 'lua', st: { xp: 0.8, magia: 0.5 } },
+        galhada: { nome: 'Coroa de Galhos', chefe: 'cervo', rampa: 'folha', st: { vida: 1, passo: 0.7, xp: 0.8 } },
+      } },
       armadura: { nome: 'Corpo', bases: {
         gibao: { nome: 'Gibão', g: 'm', st: { vida: 1.2 } },
         malha: { nome: 'Cota de Malha', g: 'f', st: { defesa: 1.2 } },
-        peitoral: { nome: 'Peitoral', g: 'm', st: { vida: 0.8, defesa: 0.9, passo: -0.3 } } } },
+        peitoral: { nome: 'Peitoral', g: 'm', st: { vida: 0.8, defesa: 0.9, passo: -0.3 } },
+        casca: { nome: 'Cota de Casca', conjunto: 'bosque', st: { vida: 1, ritmo: 0.4 } },
+        carvao: { nome: 'Malha de Carvão', conjunto: 'brasa', st: { vida: 0.9, dano: 0.6 } },
+        escamas: { nome: 'Manto de Escamas', conjunto: 'mare', st: { defesa: 0.7, mana: 0.8 } },
+        couraca: { nome: 'Malha de Bronze', conjunto: 'forja', st: { defesa: 0.9, torres: 0.6 } },
+        veu: { nome: 'Véu do Ocaso', conjunto: 'lua', st: { vida: 1.1, xp: 0.4 } },
+        basalto: { nome: 'Peito de Basalto', chefe: 'colosso', rampa: 'liga', st: { defesa: 1.2, vida: 1, torres: 0.7 } },
+      } },
       botas: { nome: 'Pés', bases: {
         botas: { nome: 'Botas', g: 'fp', st: { passo: 1 } },
         ferro: { nome: 'Botas de Ferro', g: 'fp', st: { passo: 0.5, defesa: 0.6 } },
-        grevas: { nome: 'Grevas', g: 'fp', st: { defesa: 1, vida: 0.3 } } } },
+        grevas: { nome: 'Grevas', g: 'fp', st: { defesa: 1, vida: 0.3 } },
+        plumas: { nome: 'Pés de Pluma', conjunto: 'bosque', st: { passo: 1.1, ritmo: 0.3 } },
+        grevasBrasa: { nome: 'Grevas de Cinza', conjunto: 'brasa', st: { passo: 0.5, dano: 0.7 } },
+        espuma: { nome: 'Botas de Espuma', conjunto: 'mare', st: { passo: 0.8, magia: 0.5 } },
+        grevasForja: { nome: 'Grevas de Aço', conjunto: 'forja', st: { defesa: 1, torres: 0.4 } },
+        sombra: { nome: 'Botas de Sombra', conjunto: 'lua', st: { passo: 0.6, xp: 0.8 } },
+        seda: { nome: 'Passos de Seda', chefe: 'matriarca', rampa: 'roxo', st: { passo: 1.2, ritmo: 0.8, defesa: 0.6 } },
+      } },
       amuleto: { nome: 'Pescoço', bases: {
         amuleto: { nome: 'Amuleto', g: 'm', st: { torres: 1 } },
         talisma: { nome: 'Talismã', g: 'm', st: { dano: 0.6, torres: 0.6 } },
-        pingente: { nome: 'Pingente', g: 'm', st: { xp: 1 } } } },
+        pingente: { nome: 'Pingente', g: 'm', st: { xp: 1 } },
+        semente: { nome: 'Semente Viva', conjunto: 'bosque', st: { ritmo: 0.8, vida: 0.6 } },
+        rubi: { nome: 'Rubi em Chamas', conjunto: 'brasa', st: { dano: 0.9, magia: 0.5 } },
+        perola: { nome: 'Pérola do Abismo', conjunto: 'mare', st: { magia: 0.8, mana: 0.8 } },
+        engrenagem: { nome: 'Roda de Cobre', conjunto: 'forja', st: { torres: 1.1, defesa: 0.4 } },
+        crescente: { nome: 'Lua Crescente', conjunto: 'lua', st: { xp: 1, mana: 0.5 } },
+        olhoHidra: { nome: 'Olho da Hidra', chefe: 'hidra', rampa: 'mare', st: { mana: 1.2, magia: 1, ritmo: 0.4 } },
+      } },
     },
     qualidade: [
       { m: 'Simples', f: 'Simples', fp: 'Simples' },
@@ -474,10 +567,12 @@ window.TABELAS = {
   },
 
   // ---- Modo sem fim, depois de vencer uma fase: a onda n gasta ameaca_base + n × ameaca_por_onda
-  //      pontos em grupos sorteados com rng(); o Ogro Rei volta a cada `chefe_a_cada` ondas.
+  //      pontos em grupos sorteados com rng(). Os chefes se revezam a cada `chefe_a_cada` ondas.
   SEM_FIM: {
     ameaca_base: 12, ameaca_por_onda: 4, chefe_a_cada: 5,
-    custo: { goblin: 1, lobo: 1, morcego: 1.5, esqueleto: 2, xama: 4, orc: 5 },
-    cada: { goblin: 0.7, lobo: 0.4, morcego: 0.7, esqueleto: 0.9, xama: 2, orc: 2.2 },
+    custo: { goblin: 1, lobo: 1, morcego: 1.5, esqueleto: 2, xama: 4, orc: 5,
+      javali: 2, lodo: 3, sentinela: 4, bruxa: 3, espectro: 3, cultista: 4 },
+    cada: { goblin: 0.7, lobo: 0.4, morcego: 0.7, esqueleto: 0.9, xama: 2, orc: 2.2,
+      javali: 0.8, lodo: 1.2, sentinela: 1.5, bruxa: 1.5, espectro: 1, cultista: 1.8 },
   },
 };

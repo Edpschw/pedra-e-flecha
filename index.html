@@ -33,11 +33,12 @@
 <canvas id="game" aria-label="Pedra e Flecha"></canvas>
 <canvas id="vale" aria-hidden="true"></canvas>
 <div id="girar">Gire o celular para jogar em pé.</div>
-<script src="config.js?v=4"></script>
+<script src="config.js?v=6"></script>
 <script src="fonte.js?v=1"></script>
-<script src="arte.js?v=5"></script>
+<script src="arte.js?v=6"></script>
 <script src="som.js?v=3"></script>
-<script src="jogo.js?v=6"></script>
+<script src="poderes.js?v=1"></script>
+<script src="jogo.js?v=8"></script>
 <script>
 'use strict';
 // A tela do Pedra e Flecha cuida do passo fixo, da entrada e da interface de combate.
@@ -52,15 +53,15 @@ const PIXEL = true;             // pixel art sem suavização
 const FONT = 'pixel';           // a fonte em pixel de fonte.js: escrever()
 const TITLE = 'Pedra e Flecha';
 const CONTROLS = [              // shown on the title screen
-  'Arraste o controle no canto inferior direito para andar.',
-  'O herói ataca sozinho quem chega perto dele.',
+  'Arraste o controle à direita para andar.',
+  'O herói ataca sozinho. Lance magias à esquerda.',
   'Toque numa casa: veja o preço e o caminho novo.',
   'Toque de novo: a torre sobe ali mesmo.',
   'Toque numa torre: evoluir, escolher o ramo, vender.',
-  'Cada fase dá experiência: evolua o herói no mapa.',
-  'Monstros deixam itens: ande por cima para pegar.',
+  'G abre o grimório. Q, E e R lançam magias.',
+  'O sinal ! indica que o monstro está seguindo você.',
   'No computador: setas ou WASD andam, clique ergue,',
-  'Espaço ergue à frente do herói, 1 a 6 trocam a torre,',
+  'Espaço constrói à frente, 1 a 6 trocam a torre,',
   'U evolui, Z ou X o ramo, V vende, N chama a onda,',
   'F acelera, P pausa, M som, H mostra o herói.',
 ];
@@ -330,6 +331,10 @@ function botoesHUD() {
     bs.push({ acao: 'erguer', x: x0, y: yb, w: wt - 70, h: 38 });
     bs.push({ acao: 'desistir', x: x0 + wt - 66, y: yb, w: 66, h: 38 });
   }
+  if (!state.mira) {
+    if (t || heroiSelecionado() || state.fichaFixa) bs.push({ acao:'fecharFicha', x:INFO.x+INFO.w-31, y:INFO.y+2, w:28, h:23 });
+    else bs.push(...botoesMagia());
+  }
   return bs;
 }
 function dentroDe(b, x, y) { return x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h; }
@@ -424,6 +429,7 @@ function desenharCampo(cur) {
   desenharTiros();
   desenharVoadores();
   desenharEfeitos();
+  desenharArcano();
   desenharLuzes(s.t, s.etapa === 'onda');
   desenharVagalumes(s.t);
   frenteViva(s.t, MAPA);
@@ -479,7 +485,7 @@ function desenharChao(cur) {
       pontoPx(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.6 - h * 5, h < 0.33 ? hexa('laranja', 3) : h < 0.66 ? hexa('laranja', 2) : hexa('verm', 2));
     }
   }
-  if (s.inimigos.some(e => e.voa) || (s.etapa === 'preparo' && s.proxima.some(g => g.tipo === 'morcego'))) {
+  if (s.inimigos.some(e => e.voa) || (s.etapa === 'preparo' && s.proxima.some(g => TABELAS.INIMIGOS[g.tipo].voa))) {
     ctx.fillStyle = 'rgba(203, 162, 238, 0.5)'; // a rota reta dos voadores, de cada portal até o portão
     const gx = MAPA.portao[0] + 0.5, off = Math.floor(s.t * 10) % 8;
     for (const p of MAPA.portais) {
@@ -580,9 +586,11 @@ function desenharItemChao(c) {
   sombraChao(px, py + 3, 5);
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
   halo(px, py - 5 - pulo, 11 + c.it.r * 3, cor, 0.3 + 0.15 * c.it.r + 0.1 * Math.sin(state.t * 5));
-  if (c.it.r >= 2) { // raro e épico: um feixe de luz que se vê de longe
+  const reliquia = modeloItem(c.it).chefe;
+  if (reliquia || c.it.r >= 2) { // raro e épico: um feixe de luz que se vê de longe
     ctx.globalAlpha = 0.18 + 0.08 * Math.sin(state.t * 4);
-    ctx.fillStyle = `rgb(${cor})`; ctx.fillRect(px - 2, py - 46, 5, 40); ctx.fillRect(px - 1, py - 58, 3, 12);
+    ctx.fillStyle = reliquia ? UI.ouro : `rgb(${cor})`;
+    ctx.fillRect(px - 2, py - 46, 5, 40); ctx.fillRect(px - 1, py - 58, 3, 12);
   }
   ctx.restore(); ctx.globalAlpha = 1;
   ctx.drawImage(iconeDe(c.it), px - 8, py - 13 - pulo + bob);
@@ -985,7 +993,7 @@ function desenharMarcas(cur) {
   }
   for (const e of s.inimigos) {
     const A = ARTE.inimigos[e.tipo], px = Math.round(cxPx(e.x)), py = Math.round(cyPx(e.y));
-    const topo = e.voa ? py - 28 : py + 6 - (A.h - 4) + (A.h === 48 ? 0 : 2);
+    const topo = e.voa ? py - A.h - 6 : py + 6 - (A.h - 4) + (A.h === 48 ? 0 : 2);
     if (e.vida < e.vidaMax) { const bw = A.w === 48 ? 24 : 14; barra(px - bw / 2, topo - 2, bw, e.vida / e.vidaMax, corVida(e.vida / e.vidaMax)); }
     if (e.espera > 0 && piscar) ic('alerta', px - 2, Math.max(1, topo - 13));
     if (e.atordoadoT > 0) {
@@ -1030,17 +1038,50 @@ function desenharAvisos() {
 }
 
 // ---- Em cima do campo (coordenadas do campo) -----------------------------------------------------------
+// Uma borda fixa delimita a área exata do ataque. O segundo anel fecha até o instante do impacto.
+function desenharPreparo(e) {
+  const def = TABELAS.INIMIGOS[e.tipo], a = def.especial, k = 1 - e.preparoT / a.preparo;
+  const r = Math.round(a.raio * TAM), perigo = !!a.dano;
+  for (const m of e.marcas) {
+    const x = Math.round(cxPx(m.x)), y = Math.round(cyPx(m.y));
+    if (perigo) {
+      ctx.globalAlpha = 0.08 + 0.12 * k;
+      discoPx(x, y, r, a.cor);
+      ctx.globalAlpha = 1;
+      anelPx(x, y, r + 1, '#481e2b', 1);
+      for (const d of [-1,1]) {
+        linhaPx(x + d*(r-4), y, x + d*(r+2), y, '#fff4d8');
+        linhaPx(x, y + d*(r-4), x, y + d*(r+2), '#fff4d8');
+      }
+    }
+    anelPx(x, y, r, a.cor, perigo ? 1 : 4);
+    anelPx(x, y, Math.round(r * (1-k)), '#fff5ca', 4);
+  }
+  if (!def.chefe) {
+    const x = Math.round(cxPx(e.x)), y = Math.max(2,Math.round(cyPx(e.y))-31);
+    faixaCor(x-9, y, 18, 4, '#30152c');
+    faixaCor(x-8, y+1, Math.round(16*k), 2, a.cor);
+  }
+}
 function desenharChefe() {
+  for (const e of state.inimigos) if (e.preparoT > 0 && !e.morto) desenharPreparo(e);
   const o = state.inimigos.find(e => TABELAS.INIMIGOS[e.tipo].chefe);
   if (!o) return;
-  const x = CAMPO_X + (MAPA.portais.length > 1 ? 102 : 6);
+  const x = CAMPO_X + (MAPA.portais.length > 1 || MAPA.portais[0][0] < 5 ? 102 : 6);
+  const d = TABELAS.INIMIGOS[o.tipo], preparando = o.preparoT > 0;
   const fracao = Math.max(0, o.vida / o.vidaMax);
-  caixa(x, 3, 148, 22, '#251827', o.flash > 0 ? UI.ouro : '#ac5457');
+  caixa(x, 3, 148, preparando ? 37 : 22, '#251827', preparando ? d.especial.cor : o.flash > 0 ? UI.ouro : '#ac5457');
   for (let i = 0; i < 11; i++) {
     const h = 3 + Math.round(4 * Math.cos(i * Math.PI / 5) ** 2);
     faixaCor(x + 5 + i, 14 - h, 1, h, i === 5 ? '#fff2a6' : '#e8a342');
   }
-  escrever(TABELAS.INIMIGOS[o.tipo].nome, x + 21, 7, UI.ouro);
+  escrever(d.nome, x + 21, 7, UI.ouro);
+  if (preparando) {
+    const a = d.especial;
+    escrever(a.nome, x + 6, 24, a.cor);
+    escrever((Math.ceil(o.preparoT*10)/10).toFixed(1).replace('.', ',')+' s', x + 142, 24, UI.texto, { alinhar: 'd' });
+    faixaCor(x+5, 34, Math.round(138 * (1-o.preparoT/a.preparo)), 2, a.cor);
+  }
   escrever(Math.ceil(fracao * 100) + '%', x + 142, 7, UI.texto, { alinhar: 'd' });
   barra(x + 5, 17, 138, fracao, hexa('verm', 2));
   for (let i = 1; i < 4; i++) faixaCor(x + 5 + Math.round(i * 34.5), 17, 1, 4, '#471f30');
@@ -1052,7 +1093,7 @@ function desenharFaixa() {
   const total = totalOndas();
   const txt = s.semFim || s.onda > total ? `ONDA ${s.onda}` : `ONDA ${s.onda} DE ${total}`;
   const k = s.agendaT + 1, entra = Math.min(1, k / 0.25), sai = k > 2.2 ? Math.max(0, 1 - (k - 2.2) / 0.4) : 1;
-  const chefe = s.inimigos.some(e => TABELAS.INIMIGOS[e.tipo].chefe) || s.agenda.some(a => TABELAS.INIMIGOS[a.tipo].chefe);
+  const chefe = s.inimigos.find(e => TABELAS.INIMIGOS[e.tipo].chefe) || s.agenda.find(a => TABELAS.INIMIGOS[a.tipo].chefe);
   const cx = CAMPO_X + COLS * TAM / 2, y = 150, w = COLS * TAM, x = CAMPO_X + Math.round((1 - entra) * w);
   const cor = chefe ? UI.ruim : UI.ouro, borda = chefe ? hexa('verm', 2) : hexa('ouro', 2);
   ctx.globalAlpha = sai;
@@ -1060,7 +1101,7 @@ function desenharFaixa() {
   ctx.fillStyle = borda; ctx.fillRect(x, y - 9, w, 1); ctx.fillRect(x, y + (chefe ? 34 : 22), w, 1);
   if (entra >= 1) {
     escrever(txt, cx, y, cor, { alinhar: 'c', escala: 2 });
-    if (chefe) escrever('O Ogro Rei vem aí!', cx, y + 22, UI.texto, { alinhar: 'c' });
+    if (chefe) escrever(TABELAS.INIMIGOS[chefe.tipo].nome + ' vem aí!', cx, y + 22, UI.texto, { alinhar: 'c' });
     const lw = larguraTexto(txt) + 14;
     for (const lado of [-1, 1]) { ctx.fillStyle = borda; ctx.fillRect(cx + lado * lw - 2, y + 6, 5, 1); ctx.fillRect(cx + lado * lw, y + 4, 1, 5); }
   }
@@ -1212,7 +1253,7 @@ function desenharCarta(b, hov) {
   caixa(b.x, b.y, b.w, b.h, fixo ? UI.fundo2 : UI.fundo, hov || fixo ? UI.ouro : UI.borda);
   const img = ARTE.inimigos[b.tipo].anda[0].n;
   ctx.save(); ctx.beginPath(); ctx.rect(b.x + 1, b.y + 1, 24, b.h - 2); ctx.clip();
-  if (b.tipo === 'ogro') ctx.drawImage(img, b.x - 12, b.y - 10);
+  if (TABELAS.INIMIGOS[b.tipo].chefe) ctx.drawImage(img, b.x + 1, b.y + 5, 24, 24);
   else if (b.tipo === 'morcego') ctx.drawImage(img, b.x - 4, b.y + 5);
   else ctx.drawImage(img, b.x - 4, b.y + 1);
   ctx.restore();
@@ -1238,15 +1279,6 @@ function desenharLoja(b,hov){
   if(esc){faixaCor(x+3,y+1,w-6,1,UI.ouro);for(let j=0;j<4;j++)faixaCor(x+24+j,y+2+j,8-j*2,1,UI.ouro);}
 }
 // ---- A ficha de baixo: uma coisa de cada vez -----------------------------------------------------
-/** Um parágrafo na escala 2; devolve o y de baixo. */
-function texto2(txt, x, y, w, cor, maxY) {
-  for (const l of quebrarTexto(txt, Math.floor(w / 2))) {
-    if (y + 14 > maxY) break;
-    escrever(l, x, y, cor, { escala: 2 });
-    y += 2 * FONTE_LINHA;
-  }
-  return y;
-}
 function desenharInfo(cur, bs, hover) {
   const r = INFO, x = r.x + 6, w = r.w - 12;
   painel(r);
@@ -1256,18 +1288,17 @@ function desenharInfo(cur, bs, hover) {
   else if (state.mira && cur) fichaMira(cur, x, w);
   else if (hover && hover.acao === 'pincel') fichaPincel(hover.tipo, x, w);
   else if ((hover && hover.acao === 'ficha') || state.fichaFixa) fichaInimigo(hover && hover.acao === 'ficha' ? hover.tipo : state.fichaFixa, x, w, !(hover && hover.acao === 'ficha'));
-  else {
-    const dica = dicaAtual();
-    if (dica) fichaDica(dica, x, w);
-    else fichaPincel(state.pincel, x, w);
-  }
+  else desenharBarraMagica(bs, hover);
+  const fechar = bs.find(b => b.acao === 'fecharFicha');
+  if (fechar) botaoTela(fechar, 'X');
   for (const b of bs) if (['evoluir', 'vender', 'erguer', 'desistir'].includes(b.acao)) desenharAcao(b, b === hover, t, cur);
 }
 /** O título da ficha: na escala 2 quando cabe junto com o texto da direita. */
 function titulo(txt, x, cor, direita, corDireita) {
-  const wd = direita ? larguraTexto(direita) + 8 : 0, cabe = larguraTexto(txt) * 2 + wd <= INFO.w - 12;
+  const recuo = (torreSelecionada() || heroiSelecionado() || state.fichaFixa) ? 30 : 0;
+  const wd = recuo + (direita ? larguraTexto(direita) + 8 : 0), cabe = larguraTexto(txt) * 2 + wd <= INFO.w - 12;
   escrever(txt, x, INFO.y + (cabe ? 7 : 10), cor, { escala: cabe ? 2 : 1 });
-  if (direita) escrever(direita, INFO.x + INFO.w - 6, INFO.y + 11, corDireita || UI.fraco, { alinhar: 'd' });
+  if (direita) escrever(direita, INFO.x + INFO.w - 6 - recuo, INFO.y + 11, corDireita || UI.fraco, { alinhar: 'd' });
 }
 function fichaTorre(t, bs, hover, x, w) {
   const T = TABELAS.TORRES[t.tipo], yb = INFO.y + INFO.h - 43, obra = t.estado === 'obra';
@@ -1291,15 +1322,18 @@ function fichaTorre(t, bs, hover, x, w) {
   if (state.armado) linhas.unshift(['Toque de novo no botão para confirmar.', UI.ouro]);
   blocos(linhas, x, INFO.y + 33, w, yb);
 }
-/** O que a raça dá, em uma frase com o número de config.js. */
+/** Todos os efeitos da passiva, com os mesmos multiplicadores usados na partida. */
 function linhaRaca(id) {
-  const R = TABELAS.HEROI.racas[id], pct = v => Math.round(Math.abs(v - 1) * 100) + '%';
-  if (R.xp) return `Ganha +${pct(R.xp)} de experiência.`;
-  if (R.vida_heroi) return `Herói com +${pct(R.vida_heroi)} de vida.`;
-  if (R.passo) return `Anda ${pct(R.passo)} mais rápido` + (R.alcance ? ` e ataca ${pct(R.alcance)} mais longe.` : '.');
-  if (R.custo) return `Torres e evoluções ${pct(R.custo)} mais baratas.`;
-  if (R.dano) return `Herói com +${pct(R.dano)} de dano.`;
-  return '';
+  const r = TABELAS.HEROI.racas[id];
+  const efeitos = {
+    dano: 'Dano do herói', vida_heroi: 'Vida do herói', alcance: 'Alcance de ataque', ritmo: 'Ritmo de ataque', passo: 'Movimento',
+    xp: 'Experiência', custo: 'Custo de torres e evoluções', dano_torres: 'Dano das torres',
+    vida_torres: 'Vida das torres', alcance_torres: 'Alcance das torres', martelo: 'Velocidade de obra',
+  };
+  return Object.keys(efeitos).filter(k => r[k] != null).map(k => {
+    const pct = Math.round((r[k] - 1) * 100);
+    return efeitos[k] + ' ' + (pct > 0 ? '+' : '') + pct + '%';
+  }).join(' · ');
 }
 /** O que cada especialidade faz, com os números de config.js. */
 function linhasEspecialidade(tipo, id) {
@@ -1331,7 +1365,9 @@ function fichaHeroi(x, w) {
   linhas.push([`${G ? G.nome : 'Martelo'}: dano ${um(a.dano)} a cada ${um(a.recarga)} s, alcance ${um(a.alcance)}` + (a.ar ? ', acerta voadores' : ''), UI.texto]);
   linhas.push([`Nesta fase: +${xpDaFase()} de experiência.`, UI.ouro]);
   linhas.push([ATRIBUTOS.map(k => `${TABELAS.HEROI.atributos[k].nome} ${p[k]}`).join(' · '), UI.fraco]);
-  linhas.push(['Entre as fases, evolua o herói no mapa.', UI.fraco]);
+  const m = state.arcano;
+  if (G) linhas.push([TECNICAS[p.guerra][0] + ' · ' + h.golpes % intervaloTecnica() + '/' + intervaloTecnica() + ' ataques', UI.bom]);
+  linhas.push(['Mana ' + Math.floor(m.mana) + '/' + manaMaxima() + (m.escudo > 0 ? ' · Escudo ' + Math.ceil(m.escudo) : ''), UI.gelo]);
   blocos(linhas, x, INFO.y + 33, w, INFO.y + INFO.h - 2);
 }
 function fichaMira(cur, x, w) {
@@ -1365,21 +1401,20 @@ function fichaPincel(tipo, x, w) {
 }
 function fichaInimigo(tipo, x, w, fixa) {
   const d = TABELAS.INIMIGOS[tipo], n = Math.max(1, state.etapa === 'onda' ? state.onda : state.onda + 1);
-  titulo(d.nome, x, UI.ouro, `-${d.vidas} ${d.vidas > 1 ? 'vidas' : 'vida'} se passar`, UI.ruim);
+  titulo(d.nome, x, UI.ouro, `-${d.vidas} ${d.vidas > 1 ? 'vidas' : 'vida'}`, UI.ruim);
   const linhas = [
-    [`Vida ${vidaDe(tipo, n)} · armadura ${d.armadura} · vel ${fmt(d.vel * tune.velocidade_inimigos)} · ouro ${Math.max(1, Math.round(d.ouro * tune.ouro_abates))}`, UI.texto],
-    [d.texto, UI.fraco],
+    [`Vida ${vidaDe(tipo, n)} · armadura ${d.armadura} · ouro ${Math.max(1, Math.round(d.ouro * tune.ouro_abates))}`, UI.texto],
+    [`${d.voa ? 'Voo' : 'Passo'} ${fmt(d.vel * tune.velocidade_inimigos)} · golpe ${fmt(d.fere * tune.golpe_no_heroi)} a cada ${fmt(ritmoLuta(d))} s`, UI.fraco],
   ];
-  if (d.fere > 0) linhas.push([`Briga com o herói: ${Math.round(d.fere * tune.golpe_no_heroi)} de dano a cada ${fmt(ritmoLuta(d))} s.`, UI.texto]);
-  if (d.voa) linhas.push(['Voa: só Arqueiros, Gelo, Raio e o herói de arco ou de magia o acertam.', UI.texto]);
-  if (fixa) linhas.push(['Toque na carta para fechar.', UI.fraco]);
+  if (d.especial) {
+    const a = d.especial;
+    linhas.push([`${a.nome} · preparo de ${fmt(a.preparo)} s`, a.cor]);
+  }
+  linhas.push([d.texto, UI.texto]);
+  linhas.push(['Persegue a até ' + fmt(tune.raio_perseguicao) + ' casas.', UI.ouro]);
+  if (d.especial) linhas.push(['Atordoar interrompe o preparo.', UI.bom]);
+  else if (d.voa) linhas.push(['Arqueiros, Gelo e Raio acertam voadores.', UI.bom]);
   blocos(linhas, x, INFO.y + 30, w, INFO.y + INFO.h - 4);
-}
-function fichaDica(dica, x, w) {
-  ic('pergaminho', x, INFO.y + 7);
-  escrever('Dica', x + 13, INFO.y + 8, UI.ouro);
-  if (quebrarTexto(dica, Math.floor(w / 2)).length <= 4) texto2(dica, x, INFO.y + 24, w, UI.texto, INFO.y + INFO.h - 2);
-  else blocos([[dica, UI.texto]], x, INFO.y + 24, w, INFO.y + INFO.h - 2);
 }
 function desenharAcao(b, hov, t, cur) {
   const armado = state.armado === b.acao + (b.ramo === undefined ? '' : b.ramo);
@@ -1492,11 +1527,18 @@ function cadeadoPx(x, y) {
 // ---- A escolha da raça: o começo de um herói novo -------------------------------------------------------
 const IDS_RACAS = Object.keys(TABELAS.HEROI.racas);
 const NIVEL_DA_FIGURA = [1, 2, 3, 4, 5].map(k => TABELAS.HEROI.arte.indexOf(k) + 1); // o nível em que cada figura aparece
-let racaSel = 'humano';
+const RACAS_POR_PAGINA = 5;
+const MINIATURA_RACA = { primeira: 49, passo: 26 };
+let racaSel = IDS_RACAS.includes(params.get('raca')) ? params.get('raca') : 'humano';
+let racaTocada = '';
+function paginaRaca() { return Math.floor(IDS_RACAS.indexOf(racaSel) / RACAS_POR_PAGINA); }
 function cartoesRaca() {
-  const bs = IDS_RACAS.map((id, i) => ({ id, x: 8, y: 82 + i * 68, w: 344, h: 62 }));
-  if (heroiCriado) bs.push({ id: 'voltar', x: 262, y: 588, w: 90, h: 42 });
-  bs.push(heroiCriado ? { id: 'comecar', x: 8, y: 588, w: 246, h: 42 } : { id: 'comecar', x: 40, y: 588, w: 280, h: 42 });
+  const inicio = paginaRaca() * RACAS_POR_PAGINA;
+  const bs = IDS_RACAS.slice(inicio, inicio + RACAS_POR_PAGINA).map((id, i) =>
+    ({ id, indice: inicio + i, x: 8, y: 98 + i * 66, w: 344, h: 62 }));
+  for (let n = 0; n < 2; n++) bs.push({ id: 'pagina', n, x: 8 + n * 175, y: 47, w: 169, h: 44 });
+  if (heroiCriado) bs.push({ id: 'voltar', x: 262, y: 586, w: 90, h: 44 });
+  bs.push(heroiCriado ? { id: 'comecar', x: 8, y: 586, w: 246, h: 44 } : { id: 'comecar', x: 40, y: 586, w: 280, h: 44 });
   return bs;
 }
 /** Um herói novo da raça escolhida: nível 1, sem estrelas, guardado no navegador. */
@@ -1506,20 +1548,34 @@ function criarHeroi(raca) {
 }
 function atualizarRaca(dt) {
   telaT += dt;
-  const bs = cartoesRaca(), n = IDS_RACAS.length;
-  if (heroiCriado && pressed('Escape')) { irPara('evolucao'); return; }
-  for (let k = 1; k <= n; k++) if (pressed('Digit' + k) || pressed('Numpad' + k)) { racaSel = IDS_RACAS[k - 1]; tocar('clique'); }
-  const passo = (pressed('ArrowDown') ? 1 : 0) - (pressed('ArrowUp') ? 1 : 0);
-  if (passo) { racaSel = IDS_RACAS[(IDS_RACAS.indexOf(racaSel) + passo + n) % n]; tocar('clique'); }
+  const n = IDS_RACAS.length;
+  function selecionar(i) {
+    racaSel = IDS_RACAS[(i + n) % n];
+    racaTocada = '';
+    tocar('clique');
+  }
+  if (heroiCriado && pressed('Escape')) { racaTocada = ''; irPara('evolucao'); return; }
+  for (let k = 1; k <= n; k++) if (pressed('Digit' + (k % 10)) || pressed('Numpad' + (k % 10))) selecionar(k - 1);
+  const linha = (pressed('ArrowDown') ? 1 : 0) - (pressed('ArrowUp') ? 1 : 0);
+  const pagina = (pressed('ArrowRight') ? 1 : 0) - (pressed('ArrowLeft') ? 1 : 0);
+  if (pagina || linha) selecionar(IDS_RACAS.indexOf(racaSel) + pagina * RACAS_POR_PAGINA + linha);
   let comeca = telaT > 0.25 && (pressed('Enter') || pressed('Space'));
   for (const c of cliques) {
-    const b = bs.find(b => dentroDe(b, c.x, c.y));
+    const b = cartoesRaca().find(b => dentroDe(b, c.x, c.y));
     if (!b) continue;
-    if (b.id === 'voltar') { irPara('evolucao'); tocar('clique'); return; }
-    if (b.id === 'comecar' || (b.id === racaSel && telaT > 0.4)) comeca = true;
-    else { racaSel = b.id; tocar('clique'); }
+    if (b.id === 'voltar') { racaTocada = ''; irPara('evolucao'); tocar('clique'); return; }
+    if (b.id === 'pagina') {
+      // Tocar no número troca o grupo. Tocar no retrato já marca a raça, sem confirmar.
+      const i = Math.round((c.x - b.x - MINIATURA_RACA.primeira) / MINIATURA_RACA.passo);
+      const linhaAlvo = i >= 0 && i < RACAS_POR_PAGINA ? i : IDS_RACAS.indexOf(racaSel) % RACAS_POR_PAGINA;
+      selecionar(b.n * RACAS_POR_PAGINA + linhaAlvo);
+    } else if (b.id === 'comecar' || (b.id === racaTocada && !heroiCriado && telaT > 0.4)) {
+      comeca = true; break;
+    } else {
+      selecionar(b.indice); racaTocada = b.id;
+    }
   }
-  if (comeca) criarHeroi(racaSel);
+  if (comeca) { racaTocada = ''; criarHeroi(racaSel); }
 }
 
 // ---- O mapa das fases: o herói, as seis fases e as estrelas de cada uma ----------------------------------
@@ -1558,6 +1614,7 @@ function atualizarMapa(dt) {
   for (let k = 1; k <= nF; k++) if (pressed('Digit' + k) || pressed('Numpad' + k)) { faseSel = k - 1; tocar('clique'); }
   if (pressed('KeyH') || pressed('KeyE')) { irPara('evolucao'); return; }
   if (pressed('KeyI')) { abrirItens('mapa'); return; }
+  if (pressed('KeyG')) { abrirGrimorio('mapa'); return; }
   if (pressed('Escape')) { irPara('title'); return; }
   if (telaT > 0.25 && (pressed('Enter') || pressed('Space'))) { jogarFase(faseSel); return; }
   for (const c of cliques) {
@@ -1565,6 +1622,7 @@ function atualizarMapa(dt) {
     if (!b) continue;
     if (b.id === 'evoluir') { irPara('evolucao'); tocar('clique'); return; }
     if (b.id === 'itens') { abrirItens('mapa'); return; }
+    if (b.id === 'grimorio') { abrirGrimorio('mapa'); return; }
     if (b.id === 'jogar') { jogarFase(faseSel); return; }
     if (b.n === faseSel && telaT > 0.4) { jogarFase(b.n); return; }
     faseSel = b.n; tocar('clique');
@@ -1629,36 +1687,32 @@ function atualizarEvolucao(dt) {
   }
 }
 
-/** A prancha dos heróis (?scene=herois): cada raça nas cinco figuras e as especialidades lado a lado. */
+/** Prancha de teste (?scene=herois) com as cinco figuras e o traje equipado de cada raça. */
 function desenharHerois() {
-  ctx.fillStyle = hexa('grama', 1); ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(20, 30, 18, 0.35)';
-  for (let y = 0; y <= H; y += TAM) for (let x = 0; x <= W; x += TAM) { ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3); }
-  escrever('O herói: raças e figuras', W / 2, 3, UI.ouro, { alinhar: 'c' });
-  const q = Math.floor(state.t * 4) % 4;
-  const linhas = [['humano', 'arquiteto', 'patrulheiro'], ['anao', 'pedreiro', 'guerreiro'], ['elfo', 'engenheiro', 'mago'],
-    ['gnomo', 'arquiteto', 'clerigo'], ['meioorc', 'engenheiro', 'guerreiro']];
-  linhas.forEach(([raca, cc, gg], r) => {
-    const y = 16 + r * 82;
-    escrever(`${TABELAS.HEROI.racas[raca].nome}: ${TABELAS.HEROI.construcao[cc].nome} e ${TABELAS.HEROI.guerra[gg].nome}`, 6, y, UI.texto);
-    for (let n = 1; n <= 5; n++) {
-      const A = arteHeroi({ raca, nivel: n, construcao: n >= 2 ? cc : '', guerra: n >= 3 ? gg : '' });
-      ctx.drawImage(A.anda[q].n, 4 + (n - 1) * 71, y + 10, 64, 64);
+  clear(UI.escuro);
+  escrever('HERÓIS DA CAMPANHA', W / 2, 10, UI.ouro, { escala: 2, alinhar: 'c' });
+  const colunas = [...NIVEL_DA_FIGURA.map(n => 'Nv. ' + n), 'Traje'];
+  colunas.forEach((texto, i) => escrever(texto, 103 + i*46, 34, UI.gelo, { alinhar: 'c' }));
+  const H = TABELAS.HEROI, I = TABELAS.ITENS;
+  const oficios = Object.keys(H.construcao), classes = Object.keys(H.guerra), trajes = Object.keys(I.conjuntos);
+  IDS_RACAS.forEach((raca, r) => {
+    const y = 50 + r * 58, c = oficios[r % oficios.length], g = classes[r % classes.length];
+    const traje = trajes[r % trajes.length], eq = {};
+    for (const slot of SLOTS) {
+      const bases = I.slots[slot].bases;
+      eq[slot] = { base: Object.keys(bases).find(k => bases[k].conjunto === traje), r: 3 };
     }
-  });
-  const y2 = 430;
-  escrever('Classes na última figura, atacando', 6, y2, UI.texto);
-  ['guerreiro', 'patrulheiro', 'mago', 'clerigo'].forEach((g, i) => {
-    const A = arteHeroi({ raca: 'humano', nivel: 5, construcao: 'pedreiro', guerra: g });
-    ctx.drawImage(A.ataca[0].n, 4 + i * 88, y2 + 10, 64, 64);
-    escrever(TABELAS.HEROI.guerra[g].nome, 36 + i * 88, y2 + 76, UI.fraco, { alinhar: 'c' });
-  });
-  const y3 = 530;
-  escrever('Ofícios na segunda figura, martelando', 6, y3, UI.texto);
-  ['pedreiro', 'engenheiro', 'arquiteto'].forEach((c, i) => {
-    const A = arteHeroi({ raca: 'anao', nivel: 2, construcao: c });
-    ctx.drawImage(A.martelo[Math.floor(state.t * 3.3) % 2].n, 4 + i * 88, y3 + 10, 64, 64);
-    escrever(TABELAS.HEROI.construcao[c].nome, 36 + i * 88, y3 + 76, UI.fraco, { alinhar: 'c' });
+    caixa(5, y, 350, 54, r % 2 ? '#182e39' : UI.fundo, UI.borda);
+    escrever(H.racas[raca].nome, 13, y+9, UI.ouro);
+    escrever(H.construcao[c].nome, 13, y+23, UI.texto);
+    escrever(H.guerra[g].nome, 13, y+36, UI.gelo);
+    for (let i = 0; i < colunas.length; i++) {
+      const A = arteHeroi({ raca, nivel: Math.min(5, i+1), construcao: i >= 1 ? c : '', guerra: i >= 2 ? g : '', eq: i === 5 ? eq : {} });
+      const poses = i === 1 ? A.martelo : i === 2 ? A.ataca : A.ciclo;
+      const pose = poses[Math.floor(state.t * poses.length * 1.2) % poses.length];
+      ctx.drawImage(pose.n, 87 + i*46, y + (i === 5 ? 5 : 10));
+    }
+    escrever(I.conjuntos[traje].nome, 333, y+40, UI.ouro, { alinhar: 'c' });
   });
 }
 // ---- Os itens do herói: o equipamento em cima, a mochila embaixo -------------------------------------
@@ -1681,7 +1735,7 @@ function iniciarPosItens() {
 function abrirItens(de) { itensVolta = de; irPara('itens'); iniciarPosItens(); tocar('clique'); }
 function botoesItens() {
   const bs = SLOTS.map((sl, i) => ({ id: 'slot', i, sl, x: 8 + i * 70, y: 140, w: 64, h: 60 }));
-  for (let i = 0; i < tune.mochila_max; i++) bs.push({ id: 'cel', i, x: 13 + (i % 6) * 56, y: 224 + Math.floor(i / 6) * 56, w: 52, h: 52 });
+  for (let i = 0; i < tune.mochila_max; i++) bs.push({ id: 'cel', i, x: 13 + (i % 6) * 56, y: 221 + Math.floor(i / 6) * 49, w: 52, h: 45 });
   bs.push({ id: 'acao', x: 8, y: 598, w: 112, h: 38 }, { id: 'descartar', x: 124, y: 598, w: 112, h: 38 }, { id: 'voltar', x: 240, y: 598, w: 112, h: 38 });
   return bs;
 }
@@ -1743,7 +1797,11 @@ function linhasExperiencia(r) {
   const L = [];
   L.push([`Experiência: +${r.ganho}` + (r.frac < 1 ? ` (${Math.round(r.frac * 100)}% de ${r.bruto}, por não vencer)` : ''), UI.ouro]);
   const prox = xpProximo(r.depois);
-  if (r.depois > r.antes) L.push([`O herói subiu para o nível ${r.depois}!`, UI.ouro]);
+  if (r.depois > r.antes) {
+    const novos = [...Object.values(MAGIAS), ...Object.values(TALENTOS)].filter(p => p.nivel > r.antes && p.nivel <= r.depois);
+    const novidade = novos.length ? ' · ' + novos.length + (novos.length > 1 ? ' novidades' : ' novidade') + ' no grimório' : '';
+    L.push(['O herói subiu para o nível ' + r.depois + '!' + novidade, UI.ouro]);
+  }
   else if (prox !== null) L.push([`Nível ${r.depois}: faltam ${Math.ceil(prox - perfil.xp)} XP para o próximo.`, UI.fraco]);
   if (r.pontos) L.push([`${r.pontos} ${r.pontos > 1 ? 'pontos' : 'ponto'} para gastar em Evoluir herói.`, UI.gelo]);
   if (escolhaPendente(perfil)) L.push(['Há uma especialidade nova para escolher.', UI.gelo]);
@@ -1774,6 +1832,8 @@ function desenharAchados(r, y) {
     const x = W / 2 - lw / 2 + i * 38;
     caixa(x, y + 2, 34, 34, UI.fundo, raridade(it).cor);
     ctx.drawImage(iconeDe(it), x + 1, y + 3, 32, 32);
+    const marca = marcaItem(modeloItem(it));
+    if (marca) ctx.drawImage(marca, x + 2, y + 25);
   });
   if (r.itens.length > 8) escrever(`+${r.itens.length - 8}`, W / 2 + lw / 2 + 6, y + 14, UI.texto);
   return y + (mostra.length ? 40 : 0);
@@ -1875,7 +1935,10 @@ const scenes = {
   play: {
     update(dt) {
       if (state.pedirPausa) { state.pedirPausa = false; irPara('pause'); return; }
-      if (pressed('KeyP') || (pressed('Escape') && !state.sel && !state.mira)) { irPara('pause'); return; }
+      if (pressed('KeyG') || cliques.some(c => c.b !== 2 && botaoEm(c.x, c.y)?.acao === 'grimorio')) {
+        abrirGrimorio('play'); return;
+      }
+      if (pressed('KeyP') || (pressed('Escape') && !state.sel && !state.mira && !state.fichaFixa)) { irPara('pause'); return; }
       atualizarJogo(dt);
       if (state.fim === 'derrota') { encerrarFase(); irPara('over'); }
       else if (state.fim === 'vitoria') { encerrarFase(); irPara('results'); }
@@ -1955,10 +2018,11 @@ window.game = {
 
 </script>
 <script src="cenarios.js?v=1"></script>
-<script src="abertura.js?v=1"></script>
-<script src="personagens.js?v=1"></script>
-<script src="menus.js?v=1"></script>
+<script src="abertura.js?v=3"></script>
+<script src="personagens.js?v=3"></script>
+<script src="menus.js?v=2"></script>
 <script src="combate.js?v=1"></script>
+<script src="grimorio.js?v=2"></script>
 <script>
 'use strict';
 // ---- O começo: o herói guardado no navegador, um herói de teste no endereço, ou um novo ----------------------
@@ -1972,8 +2036,8 @@ if (['nivel', 'raca', 'oficio', 'classe', 'abertas', 'itens'].some(k => params.h
   const p = perfilNovo(params.get('raca') || 'humano'), L = TABELAS.HEROI.niveis;
   const nv = limitar(Math.floor(Number(params.get('nivel')) || 1), 1, L.length);
   p.xp = L[nv - 1];
-  if (nv >= 2 && TABELAS.HEROI.construcao[params.get('oficio')]) p.construcao = params.get('oficio');
-  if (nv >= 3 && TABELAS.HEROI.guerra[params.get('classe')]) p.guerra = params.get('classe');
+  if (nv >= 2 && Object.hasOwn(TABELAS.HEROI.construcao, params.get('oficio'))) p.construcao = params.get('oficio');
+  if (nv >= 3 && Object.hasOwn(TABELAS.HEROI.guerra, params.get('classe'))) p.guerra = params.get('classe');
   for (let i = 0; pontosLivres(p) > 2; i++) { const a = ATRIBUTOS[i % ATRIBUTOS.length]; if (p[a] < TABELAS.HEROI.atributo_max) p[a]++; else if (i > 99) break; }
   const ab = limitar(Math.floor(Number(params.get('abertas')) || 1), 1, TABELAS.FASES.length);
   for (let i = 0; i < ab - 1; i++) p.estrelas[i] = i % 3 === 1 ? 2 : 3;
@@ -1990,6 +2054,7 @@ faseSel = faseInicial();
 const faseUrl = Math.floor(Number(params.get('fase')) || 0);
 reset(faseUrl >= 1 ? faseUrl - 1 : faseSel);
 scene = params.get('scene') || 'title';
+if (scene === 'grimorio') abrirGrimorio('mapa');
 if (scene === 'itens') iniciarPosItens();
 if (scene === 'results' || scene === 'over') { // a tela do fim aberta direto: nada vai para o herói guardado
   perfilDemo = true; state.fim = scene === 'results' ? 'vitoria' : 'derrota';

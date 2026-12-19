@@ -481,24 +481,28 @@ function ruina(acento) {
 }
 
 // ---- O herói: a raça, o nível e as duas especialidades mudam a figura -----------------
-// Nível 1: roupa de obra e capacete laranja. Nível 2: o equipamento da especialidade de construção.
+// Nível 1: adorno de cada raça. Nível 2: o equipamento da especialidade de construção.
 // Nível 3: a roupa, o chapéu e a arma da especialidade de guerra. Nível 4: armadura e capa.
 // Nível 5: detalhes dourados e o enfeite de cada classe (a luz em volta fica na tela).
 const RACA_ARTE = {
-  humano: { dy: 0, larg: 6, pele: 'pele', tom: 2 },
-  anao: { dy: 2, larg: 7, pele: 'pele', tom: 3 },
   elfo: { dy: -1, larg: 5, pele: 'pele', tom: 3 },
-  gnomo: { dy: 3, larg: 5, pele: 'pele', tom: 3 },
-  meioorc: { dy: -1, larg: 7, pele: 'oliva', tom: 3 },
-  dracano: { dy: -1, larg: 7, pele: 'escama', tom: 2 },
-  vulpino: { dy: 1, larg: 5, pele: 'raposa', tom: 3 },
-  silvano: { dy: -1, larg: 5, pele: 'folha', tom: 3 },
-  nereida: { dy: 0, larg: 6, pele: 'mare', tom: 3 },
-  forjado: { dy: 1, larg: 7, pele: 'liga', tom: 2 },
+  anao: { dy: 2, larg: 7, pele: 'pele', tom: 3 },
+  halfling: { dy: 3, larg: 5, pele: 'pele', tom: 3 },
+  humano: { dy: 0, larg: 6, pele: 'pele', tom: 2 },
+  orc: { dy: -1, larg: 8, pele: 'folha', tom: 2 },
 };
-const ROUPA_GUERRA = { guerreiro: ['verm', 1], patrulheiro: ['musgo', 3], mago: ['gelo', 0], clerigo: ['osso', 2] };
+const ROUPA_GUERRA = {
+  barbaro: ['cobre', 2], bruxo: ['roxo', 2], clerigo: ['osso', 2], druida: ['folha', 2],
+  feiticeiro: ['escama', 2], guerreiro: ['verm', 1], ladino: ['mare', 0], mago: ['gelo', 0],
+  monge: ['laranja', 2], paladino: ['ouro', 2], patrulheiro: ['musgo', 3],
+};
 const ROUPA_OBRA = { pedreiro: ['terra', 2], engenheiro: ['pedra', 2], arquiteto: ['roxo', 2] };
-const CAPA_GUERRA = { guerreiro: ['verm1', 'verm0'], patrulheiro: ['musgo2', 'musgo1'], mago: ['roxo1', 'roxo0'], clerigo: ['osso1', 'osso0'] };
+const CAPA_GUERRA = {
+  barbaro: ['terra2', 'terra0'], bruxo: ['roxo2', 'roxo0'], clerigo: ['osso1', 'osso0'],
+  druida: ['folha2', 'folha0'], feiticeiro: ['escama2', 'escama0'], guerreiro: ['verm1', 'verm0'],
+  ladino: ['mare1', 'mare0'], mago: ['roxo1', 'roxo0'], monge: ['laranja2', 'verm1'],
+  paladino: ['gelo1', 'gelo0'], patrulheiro: ['musgo2', 'musgo1'],
+};
 // O equipamento (iteração 5) vai por cima da figura: o elmo no lugar do chapéu, a peça do corpo sobre a
 // roupa, as botas, o amuleto no peito e a arma com o metal da raridade (cinza, verde, azul, roxo).
 /** A rampa da paleta de uma raridade, e um tom dela que exista em toda rampa. */
@@ -580,7 +584,26 @@ function iconeForjado(s, slot, base, M, guerra, reliquia) {
     } else {
       s.lin(2,13,11,4,'terra3'); s.lin(3,13,12,4,'terra1');
       desenhar(1,12,['.A.','A2B','.B.']);
-      if (guerra==='mago') {
+      if (guerra==='barbaro') {
+        desenhar(5,1,['..4.....A.', '..43..AB.C', '.4332AB1..', '43221A21..', '32..BBA32.', '....1AB332',
+          '.....22343', '.....13343', '....12334.', '...12344..']);
+      } else if (guerra==='bruxo') {
+        desenhar(6,1,['...AB....', '.AAB.....', 'AB..4...A', 'B..343..B', 'B..432..B', 'CB..2..AB', '.BB..ABB.', '..BBBB..C', '.C3CA....']);
+      } else if (guerra==='druida') {
+        desenhar(4,1,['....344432.', '..343333421', '.3421111232', '34......132', '4........22',
+          '........221', '......A211.', '....BB21...', '....AB.....']);
+      } else if (guerra==='feiticeiro') {
+        desenhar(5,1,['......4...', '..A...3..A', '.....343..', '...43I434.', '.....343..', '...A..3...', '..3.A....A', '.43.......', '31........']);
+      } else if (guerra==='ladino') {
+        desenhar(3,3,['.........4..', '........43..', '......3432..', '....34432...', '..343321....', 'A432211.....', '.A321.......', '..B4B.......', '...BB.......', '....A.......']);
+      } else if (guerra==='monge') {
+        s.lin(2,13,13,2,'terra2'); s.lin(2,12,12,2,'terra4');
+        desenhar(9,1,['...43.', '..4321', '.AA21.', '3.BB..', '.3....']);
+        desenhar(4,6,['....A','...A.B','..A.B','.A.B.','B.B..','.B...']);
+      } else if (guerra==='paladino') {
+        desenhar(4,1,['...A4......','..A432A....','.A43321A...','A4321BA2A..','.321AIA32A.',
+          '..A2BA2334A','...A213343.','....A1342..','.....A32...','......A....']);
+      } else if (guerra==='mago') {
         desenhar(6,1,['....4....','...343..A','..3I432.B','A.43221.B','B.32211B.','B..211B..','.ABBBB...','..C3C....','.AA......']);
       } else if (guerra==='clerigo') {
         desenhar(5,1,['.....A....','..A.343.A.','..3444321.','.3I3A3321.','A343AB321B','.23ABBB11.','.A221211..','..AB11.B..','..CAB.....']);

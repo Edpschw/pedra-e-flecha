@@ -53,8 +53,14 @@ function perfilNovo(raca) {
 function lerPerfil() {
   let p = null;
   try { p = JSON.parse(localStorage.getItem(CHAVE_PERFIL) || 'null'); } catch (e) { return null; }
-  if (!p || typeof p !== 'object' || !Object.hasOwn(TABELAS.HEROI.racas, p.raca)) return null;
-  const q = perfilNovo(p.raca), max = TABELAS.HEROI.atributo_max;
+  if (!p || typeof p.raca !== 'string') return null;
+  // Só sugerimos uma raça. O salvamento original continua intacto até a confirmação.
+  const antigas = ['gnomo', 'meioorc', 'dracano', 'vulpino', 'silvano', 'nereida', 'forjado'];
+  const reescolher = antigas.includes(p.raca);
+  if (!reescolher && !Object.hasOwn(TABELAS.HEROI.racas, p.raca)) return null;
+  const sugestao = p.raca === 'meioorc' ? 'orc' : p.raca === 'gnomo' ? 'halfling' : 'humano';
+  const q = perfilNovo(reescolher ? sugestao : p.raca), max = TABELAS.HEROI.atributo_max;
+  if (reescolher) q.reescolherRaca = true;
   q.xp = Math.max(0, Number(p.xp) || 0);
   for (const a of ATRIBUTOS) q[a] = limitar(Math.floor(Number(p[a]) || 0), 0, max);
   if (Object.hasOwn(TABELAS.HEROI.construcao, p.construcao)) q.construcao = p.construcao;
@@ -72,7 +78,7 @@ function lerPerfil() {
   return q;
 }
 function salvarPerfil() {
-  if (perfilDemo || !perfil) return;
+  if (perfilDemo || !perfil || perfil.reescolherRaca) return;
   try { localStorage.setItem(CHAVE_PERFIL, JSON.stringify(perfil)); } catch (e) { /* sem armazenamento: vale só nesta visita */ }
 }
 function apagarPerfil() {
@@ -110,6 +116,8 @@ function faseAberta(n) { return n === 0 || (perfil && perfil.estrelas[n - 1] > 0
 
 function fichaRaca(p) { return TABELAS.HEROI.racas[p.raca] || TABELAS.HEROI.racas.humano; }
 function fichaConstrucao(p) { return p.construcao ? TABELAS.HEROI.construcao[p.construcao] : null; }
+// Os pontos raciais não consomem os pontos ganhos ao subir de nível.
+function atributoHeroi(p, chave) { return p[chave] + (fichaRaca(p).atributos || 0); }
 function fichaGuerra(p) { return p.guerra ? TABELAS.HEROI.guerra[p.guerra] : null; }
 /** O nome que a ficha mostra: a raça e o que ele já escolheu. */
 function nomeHeroi(p) {
@@ -140,18 +148,18 @@ function multMartelo() { const p = perfil; return bonusDeRaca('martelo') * (p &&
 function multAlcanceTorres() { const p = perfil; return bonusDeRaca('alcance_torres') * (p && p.construcao === 'engenheiro' ? valorEsp(fichaConstrucao(p), 'alcance_torres', p) : 1); }
 /** O dano das torres: o ajuste geral e o Engenho do herói. */
 function multDanoTorres() {
-  return tune.dano_torres * bonusDeRaca('dano_torres') * (1 + (perfil ? perfil.engenho : 0) * tune.engenho_passo) * Math.max(0.2, 1 + bonusItens(perfil).torres / 100);
+  return tune.dano_torres * bonusDeRaca('dano_torres') * (1 + (perfil ? atributoHeroi(perfil, 'engenho') : 0) * tune.engenho_passo) * Math.max(0.2, 1 + bonusItens(perfil).torres / 100);
 }
 function multDanoHeroi(p = perfil) {
-  return tune.dano_heroi * (1 + p.forca * tune.forca_passo) * bonusDeRaca('dano', p) * Math.max(0.2, 1 + bonusItens(p).dano / 100);
+  return tune.dano_heroi * (1 + atributoHeroi(p, 'forca') * tune.forca_passo) * bonusDeRaca('dano', p) * Math.max(0.2, 1 + bonusItens(p).dano / 100);
 }
-function multRitmoHeroi(p = perfil) { return bonusDeRaca('ritmo', p) * (1 + p.agilidade * tune.agilidade_passo) * Math.max(0.3, 1 + bonusItens(p).ritmo / 100); }
+function multRitmoHeroi(p = perfil) { return bonusDeRaca('ritmo', p) * (1 + atributoHeroi(p, 'agilidade') * tune.agilidade_passo) * Math.max(0.3, 1 + bonusItens(p).ritmo / 100); }
 function passoHeroi() {
-  return tune.heroi_passo * (fichaRaca(perfil).passo || 1) * (1 + perfil.agilidade * tune.agilidade_passo) * Math.max(0.5, 1 + bonusItens(perfil).passo / 100);
+  return tune.heroi_passo * (fichaRaca(perfil).passo || 1) * (1 + atributoHeroi(perfil, 'agilidade') * tune.agilidade_passo) * Math.max(0.5, 1 + bonusItens(perfil).passo / 100);
 }
 function vidaMaxHeroi() {
   const p = perfil;
-  return Math.round((tune.heroi_vida + p.vigor * tune.vigor_passo + (nivelDe(p.xp) - 1) * tune.heroi_vida_nivel + bonusItens(p).vida) * (fichaRaca(p).vida_heroi || 1));
+  return Math.round((tune.heroi_vida + atributoHeroi(p, 'vigor') * tune.vigor_passo + (nivelDe(p.xp) - 1) * tune.heroi_vida_nivel + bonusItens(p).vida) * (fichaRaca(p).vida_heroi || 1));
 }
 /** A experiência: o bônus da raça e o dos itens. */
 function multXp(p) { return (fichaRaca(p).xp || 1) * Math.max(0, 1 + bonusItens(p).xp / 100); }
@@ -334,8 +342,13 @@ function maxSegura() { const G = fichaGuerra(perfil); return tune.heroi_segura +
 /** O ataque do herói: o martelo antes da classe; depois, o da classe, com Força, Agilidade e a raça. */
 function ataqueHeroi(p) {
   const G = fichaGuerra(p) || TABELAS.HEROI.basico, m = mestria(p);
-  return { dano: G.dano * multDanoHeroi(p), recarga: G.recarga / multRitmoHeroi(p), alcance: G.alcance * bonusDeRaca('alcance', p),
+  return { dano: valorEsp(G, 'dano', p) * multDanoHeroi(p), recarga: G.recarga / multRitmoHeroi(p), alcance: G.alcance * bonusDeRaca('alcance', p),
     ar: !!G.ar, golpes: m ? (G.golpes5 || 1) : 1, flechas: m ? (G.flechas5 || 1) : 1, dardos: valorEsp(G, 'dardos', p) || 0 };
+}
+function ataqueEmCampo(p) {
+  const a = ataqueHeroi(p);
+  if (p.guerra === 'barbaro' && state.arcano.furia > 0) a.dano *= valorEsp(fichaGuerra(p), 'furia', p);
+  return a;
 }
 
 // ---- Partida nova: uma fase ------------------------------------------------------------------------
@@ -371,7 +384,7 @@ function iniciarPartida() {
 function novoHeroiEmCampo() {
   const [gc, gl] = MAPA.portao;
   return { x: gc + 0.5, y: gl - 0.55, fx: 0, fy: -1, lado: 1, andando: false, passo: 0, vida: vidaMaxHeroi(),
-    morto: false, renascerT: 0, cd: 0.4, golpeT: 0, golpes: 0, dorT: 0, ent: [0, 0], semLuta: 9 };
+    morto: false, renascerT: 0, cd: 0.4, golpeT: 0, golpes: 0, ondaSorte: -1, resistiu: false, dorT: 0, ent: [0, 0], semLuta: 9 };
 }
 /** A casa logo à frente do herói (onde o Espaço ergue), ou null fora do campo. */
 function casaFrente() {
@@ -412,9 +425,9 @@ function atualizarHeroi(dt) {
       t.vida = Math.min(t.vidaMax, t.vida + rep * dt); t.curando = 0.3;
     }
   }
-  const a = ataqueHeroi(p);
   if (h.cd > 0) h.cd -= dt * (state.arcano.vigor > 0 ? 1 + valorMagia('vigor') / 100 : 1);
   if (h.cd > 0) return;
+  const a = ataqueEmCampo(p);
   const ox = h.x, oy = h.y - 0.2;
   let e = null; // quem está brigando com ele vem primeiro
   for (const o of state.inimigos) if (!o.morto && o.lutando && Math.hypot(o.x - ox, o.y - oy) <= a.alcance + 0.4) { e = o; break; }
@@ -428,13 +441,13 @@ function atualizarHeroi(dt) {
     }
     for (const o of alvos) state.tiros.push({ k: 'flecha', x: ox, y: oy - 0.4, alvo: o.id, ax: o.x, ay: o.y, dano: a.dano, perfura: false, ang: 0, heroi: true });
     tocar('arco', 0.05);
-  } else if (p.guerra === 'mago') {
+  } else if (a.dardos) {
     for (let k = 0; k < a.dardos; k++) {
-      state.tiros.push({ k: 'dardo', x: ox, y: oy - 0.6, alvo: e.id, ax: e.x, ay: e.y, dano: a.dano, ang: 0, heroi: true,
+      state.tiros.push({ k: 'dardo', classe: p.guerra, x: ox, y: oy - 0.6, alvo: e.id, ax: e.x, ay: e.y, dano: a.dano, ang: 0, heroi: true,
         curva: (k - (a.dardos - 1) / 2) * 0.9 });
     }
     tocar('magia', 0.05);
-  } else { // de perto: o martelo do começo, a espada do Guerreiro ou a maça do Clérigo
+  } else { // ataques corpo a corpo
     const alvos = [e];
     for (const o of state.inimigos) {
       if (alvos.length >= a.golpes) break;
@@ -461,6 +474,20 @@ function ferirHeroi(dano) {
   if (h.morto || !(dano > 0)) return;
   dano = danoAposProtecao(dano * fatorDefesa(perfil));
   if (dano <= 0) return;
+  const raca = fichaRaca(perfil);
+  if (raca.sorte && h.ondaSorte !== state.onda) {
+    h.ondaSorte = state.onda;
+    aviso('Sorte!', h.x, h.y - .8, COR_AVISO.ouro);
+    efeito('faisca', h.x, h.y - .4, {dur: .3});
+    return;
+  }
+  if (raca.implacavel && !h.resistiu && dano >= h.vida) {
+    h.resistiu = true;
+    dano = Math.max(0, h.vida - 1);
+    h.vida = Math.max(h.vida, 1);
+    aviso('Implacável!', h.x, h.y - .8, COR_AVISO.ouro);
+    marcaMagica('vigor', h.x, h.y, 1);
+  }
   h.vida -= dano; h.dorT = 0.2; h.semLuta = 0;
   const u = state.efeitos.find(f => f.k === 'dano' && f.alvo === -1 && f.t < 0.25);
   if (u) { u.v += dano; u.t = 0; u.x = h.x; u.y = h.y; }
@@ -1006,7 +1033,7 @@ function aplicarEspecial(e, def) {
   // Mesmo onde dois círculos se sobrepõem, cada alvo só sofre um acerto.
   const atingiu = (x, y) => e.marcas.some(m => Math.hypot(m.x - x, m.y - y) <= a.raio);
   for (const m of e.marcas) efeito('anel', m.x, m.y, { dur: 0.45, r: a.raio, cor: a.cor });
-  if (a.dano && atingiu(h.x, h.y)) ferirHeroi(a.dano * tune.golpe_no_heroi);
+  if (a.dano && atingiu(h.x, h.y)) ferirHeroi(a.dano * tune.golpe_no_heroi * (a.veneno ? bonusDeRaca('veneno') : 1));
   if (a.torre || a.atraso) for (const t of state.torres) {
     if (!atingiu(t.cx + 0.5, t.cy + 0.5)) continue;
     if (a.torre) ferirTorre(t, a.torre * tune.golpe_brutos, e);

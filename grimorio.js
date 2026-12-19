@@ -145,10 +145,10 @@ function desenharArcano() {
       estrelinha(hx+17*Math.cos(a),hy+17*Math.sin(a),UI.texto);
     }
   }
-  if (m.vigor>0 || m.pulsos>0) {
+  if (m.furia>0 || m.vigor>0 || m.pulsos>0) {
     for (let i=0;i<6;i++) {
       const a=i*Math.PI/3+state.t*5;
-      estrelinha(hx+16*Math.cos(a),hy+8+4*Math.sin(a),m.vigor>0?MAGIAS.vigor.cor:MAGIAS.halo.cor);
+      estrelinha(hx+16*Math.cos(a),hy+8+4*Math.sin(a),m.furia>0?'#ff6747':m.vigor>0?MAGIAS.vigor.cor:MAGIAS.halo.cor);
     }
   }
   for (const e of state.efeitos) {
@@ -274,7 +274,7 @@ function desenharArcano() {
     const tec=TECNICAS[perfil.guerra];
     escrever(tec?'TÉCNICA · '+tec[0].toUpperCase():'TÉCNICA DE CLASSE',22,257,UI.ouro);
     if (tec) escrever('A cada '+intervaloTecnica()+' ataques',338,257,UI.gelo,{alinhar:'d'});
-    escreverBloco(tec?tec[1]:'No nível 3, escolha uma classe de guerra para liberar sua técnica automática.',22,277,315,UI.texto);
+    escreverBloco(tec?descricaoTecnica(perfil.guerra,perfil):'No nível 3, escolha uma classe de guerra para liberar sua técnica automática.',22,277,315,UI.texto);
   }
   function monstro(id,t) {
     const d=tabela()[id], esp=d.especial;

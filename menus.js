@@ -251,44 +251,32 @@
     ret(b.x+70,b.y+5,1,b.h-10,ativo?'#47737a':'#243a50');
     if(ativo)joia(b.x+b.w-13,b.y+13,ouro,4);
   }
-  const coresRacas = [...tintas, '#ff8d63', '#ffbc62', '#b2e976', '#75ede4', '#e8b2fc'];
-  function abaRaca(b) {
-    const ativa = paginaRaca() === b.n, sobre = mouse.dentro && dentroDe(b, mouse.x, mouse.y);
-    const inicio = b.n * RACAS_POR_PAGINA;
-    const grupo = IDS_RACAS.slice(inicio, inicio + RACAS_POR_PAGINA);
-    caixa(b.x,b.y,b.w,b.h,ativa?'#173645':sobre?'#1b304d':noite,ativa?ouro:sobre?agua:UI.borda);
-    centro((inicio+1)+'–'+(inicio+grupo.length),b.x+20,b.y+18,ativa?luz:azul);
-    grupo.forEach((id,i)=>{
-      const x=b.x+MINIATURA_RACA.primeira+i*MINIATURA_RACA.passo;
-      if(id===racaSel) aura(x,b.y+21,19,coresRacas[inicio+i],.55);
-      ctx.drawImage(arteHeroi({raca:id,nivel:1}).repouso[0].n,x-16,b.y+5);
-      if(id===racaSel) joia(x,b.y+38);
-    });
-    if(ativa)ret(b.x+3,b.y+b.h-3,b.w-6,2,ouro);
-  }
+  const coresRacas = ['#92e7b3','#ffbb76','#ffdf8f','#92d2ff','#c2db73'];
   scenes.raca.draw=function(){
-    const t=clock.now(),q=Math.floor(t*5)%4,bs=cartoesRaca();
-    fundo(t);cabecalho('ESCOLHA A RAÇA',12);
-    const dica=ehToque()?'Toque no grupo, escolha a raça e toque em Começar.':'Setas ou teclas 1 a 9 e 0 para escolher · Enter confirma';
-    centro(heroiCriado?'Começar substitui o herói atual e seu progresso.':dica,180,32,heroiCriado?UI.ruim:UI.texto);
-    bs.filter(b=>b.id==='pagina').forEach(abaRaca);
+    const t=clock.now(),q=Math.floor(t*5)%4,bs=cartoesRaca(),migrar=perfil.reescolherRaca;
+    fundo(t);cabecalho(migrar?'ATUALIZE SUA RAÇA':'ESCOLHA A RAÇA',12);
+    const dica=ehToque()?'Escolha uma raça e toque em Começar.':'Setas ou teclas 1 a 5 para escolher · Enter confirma';
+    const aviso=migrar?'Sua raça saiu do jogo. Você mantém todo o progresso.':
+      heroiCriado?'Começar substitui o herói atual e seu progresso.':dica;
+    centro(aviso,180,32,migrar?agua:heroiCriado?UI.ruim:UI.texto);
     bs.filter(b=>b.indice!=null).forEach(b=>{
       const id=b.id, R=TABELAS.HEROI.racas[id], sel=id===racaSel, cor=coresRacas[b.indice];
       cartao(b,sel,cor);
       const A=arteHeroi({raca:id,nivel:1});
       ctx.save();ctx.beginPath();ctx.rect(b.x+5,b.y+1,65,b.h-2);ctx.clip();
       const pose=sel?A.ciclo[Math.floor(t*10)%8]:A.repouso[Math.sin(t*3+b.indice*2)>.5?1:0];
-      retrato(pose.n,b.x+6,b.y+1,64,cor,sel);
+      retrato(pose.n,b.x+6,b.y+3,64,cor,sel);
       ctx.restore();
-      letra(R.nome,88,b.y+7,sel?luz:cor,2);
-      letra(R.lema,88,b.y+28);
-      blocos([[linhaRaca(id),sel?agua:azul]],88,b.y+43,255,b.y+b.h);
+      letra(R.nome,88,b.y+9,sel?luz:cor,2);
+      letra(R.lema,88,b.y+31);
+      blocos([[linhaRaca(id),sel?agua:azul]],88,b.y+47,255,b.y+b.h);
       if(sel&&id===racaTocada&&!heroiCriado)letra(ehToque()?'Toque de novo':'Enter',321,b.y+11,luz,1,'d');
-      if(!sel&&!ehToque())tecla(String((b.indice+1)%10),330,b.y+7);
+      if(!sel&&!ehToque())tecla(String(b.indice+1),330,b.y+9);
     });
     painel({x:8,y:430,w:344,h:148});
     centro('EVOLUÇÃO · '+TABELAS.HEROI.racas[racaSel].nome.toUpperCase(),180,440,ouro);
-    const [cc,gg]=[['pedreiro','guerreiro'],['engenheiro','mago'],['arquiteto','patrulheiro'],['pedreiro','clerigo']][Math.floor(t/4)%4];
+    const iCena=Math.floor(t/4),oficios=Object.keys(TABELAS.HEROI.construcao),classes=Object.keys(TABELAS.HEROI.guerra);
+    const cc=migrar&&perfil.construcao||oficios[iCena%oficios.length],gg=migrar&&perfil.guerra||classes[iCena%classes.length];
     const rotulos=['Aprendiz',TABELAS.HEROI.construcao[cc].nome,TABELAS.HEROI.guerra[gg].nome,'Mestria','Traje real'];
     ret(46,471,268,1,'#796542');
     for(let i=0;i<5;i++){
@@ -302,12 +290,68 @@
     centro('O bônus da raça dura toda a campanha.',180,528,azul);
     centro('Cada nível concede '+tune.pontos_por_nivel+' pontos de atributo.',180,542,azul);
     centro('Escolha o ofício no nível 2 e a classe no nível 3.',180,560,agua);
-    botaoTela(bs.at(-1),'Começar · '+TABELAS.HEROI.racas[racaSel].nome,true);
+    botaoTela(bs.at(-1),(migrar?'Confirmar · ':'Começar · ')+TABELAS.HEROI.racas[racaSel].nome,true);
     if(heroiCriado)botaoTela(bs.at(-2),'Voltar');
   };
+  const coresClasse = {
+    barbaro:'#ff9370', bruxo:'#d394ff', clerigo:'#ffe29d', druida:'#9be38f',
+    feiticeiro:'#ff96b9', guerreiro:'#ffb777', ladino:'#a6afed', mago:'#83d5fc',
+    monge:'#ffbd7a', paladino:'#ffe097', patrulheiro:'#74d5b7',
+  };
+  function danoPorAtaque(a) {
+    const n=Math.max(a.golpes,a.flechas,a.dardos);
+    return (n>1?n+' × ':'')+um(a.dano);
+  }
+  function escolhaClasse(p,bs,t,n) {
+    const classes=TABELAS.HEROI.guerra, id=Object.hasOwn(classes,evoSel)?evoSel:bs[0].esp;
+    const fig=aparencia(p), E=classes[id], cor=coresClasse[id];
+    cabecalho('ESCOLHA SUA CLASSE');
+    centro(ehToque()?'Toque para comparar · A escolha é permanente':'Setas para comparar · Enter confirma em definitivo',180,33,azul);
+    bs.forEach((b,i)=>{
+      if(b.id!=='esp')return;
+      const sel=id===b.esp, sobre=mouse.dentro&&dentroDe(b,mouse.x,mouse.y), tinta=coresClasse[b.esp];
+      const A=arteHeroi({...fig,guerra:b.esp}), cx=b.x+41;
+      caixa(b.x,b.y,b.w,b.h,sel?'#17434a':sobre?'#203852':UI.fundo,sel?ouro:sobre?tinta:UI.borda);
+      ret(b.x+4,b.y+b.h-5,b.w-8,2,sel?ouro:tinta);
+      const pose=sel?A.ciclo[Math.floor(t*8)%A.ciclo.length]:A.repouso[Math.floor(t*3+i*.7)%A.repouso.length];
+      retrato(pose.n,cx-24,b.y+3,48,tinta,sel);
+      centro(classes[b.esp].nome,cx,b.y+55,sel?luz:UI.texto);
+      if(!ehToque())tecla(ATALHOS_CLASSE[i],b.x+5,b.y+5);
+      if(sel)joia(b.x+b.w-10,b.y+10,ouro,4);
+    });
+    // A prévia usa a mesma conta da batalha, incluindo a raça, os itens e a mestria.
+    const a=ataqueHeroi({...p,guerra:id}), A=arteHeroi({...fig,guerra:id}), quadro=Math.floor(t*7)%16;
+    const pose=quadro<A.ataca.length?A.ataca[quadro]:A.repouso[Math.floor(t*3)%A.repouso.length];
+    painel({x:8,y:283,w:344,h:241});
+    retrato(pose.n,14,288,96,cor,true);
+    letra(fichaRaca(p).nome+' · '+fichaConstrucao(p).nome+' · Nível '+n,117,295,azul);
+    letra(E.nome,117,311,cor,2);
+    blocos([[E.curto,UI.texto]],117,334,220,360);
+    letra(ARMA[id]+' · '+(a.ar?'Terra e ar':'Só terra'),117,368,agua);
+    ret(20,387,320,1,UI.borda);
+    const dados=[['DANO',danoPorAtaque(a)],['RECARGA',fmt(a.recarga)+' s'],['ALCANCE',fmt(a.alcance)]];
+    dados.forEach(([rotulo,valor],i)=>{
+      const x=72+i*108;
+      if(i)ret(x-54,395,1,27,UI.borda);
+      centro(rotulo,x,395,azul);
+      centro(valor,x,407,UI.texto,2);
+    });
+    ret(20,428,320,1,UI.borda);
+    const [tecnica]=TECNICAS[id], descricao=descricaoTecnica(id,p);
+    letra('TÉCNICA · '+tecnica,20,437,agua);
+    letra('A cada '+intervaloTecnica()+' ataques',340,437,azul,1,'d');
+    blocos([[descricao,UI.texto]],20,450,320,482);
+    letra('MESTRIA · Nível '+TABELAS.HEROI.mestria+(mestria(p)?' · ativa':''),20,485,ouro);
+    blocos([[E.mestria,UI.texto]],20,498,320,519);
+    botaoTela(bs.find(b=>b.id==='confirmarClasse'),'Escolher · '+E.nome,true);
+  }
   scenes.evolucao.draw=function(){
     const t=clock.now(),p=perfil,tipo=escolhaPendente(p),bs=botoesEvolucao(),n=nivelHeroi(),livres=pontosLivres(p);
-    fundo(t);cabecalho('EVOLUIR O HERÓI');
+    fundo(t);
+    botaoTela(bs.at(-2),'Voltar ao mapa');
+    botaoTela(bs.at(-1),armadoNovo?'Certeza?':'Novo herói',armadoNovo);
+    if(tipo==='guerra')return escolhaClasse(p,bs,t,n);
+    cabecalho('EVOLUIR O HERÓI');
     painel({x:8,y:34,w:344,h:106});
     const A=arteHeroi(aparencia(p));
     const pose=A.repouso ? A.repouso[Math.floor(t*3)%3] : A.anda[Math.floor(t*5)%4];
@@ -318,19 +362,19 @@
     letra(livres===1?'1 ponto livre':livres+' pontos livres',120,116,livres?agua:azul);
     letra('+'+tune.pontos_por_nivel+' por nível',337,116,azul,1,'d');
     if(tipo){
-      centro(tipo==='construcao'?'Escolha seu ofício':'Escolha sua classe',180,145,ouro,2);
+      centro('Escolha seu ofício',180,145,ouro,2);
       centro(ehToque()?'Toque duas vezes na opção desejada.':'Use as setas e Enter para confirmar.',180,166,azul);
       bs.forEach((b,i)=>{
         if(b.id!=='esp')return;
         const E=TABELAS.HEROI[tipo][b.esp],sel=evoSel===b.esp,cor=tintas[i];
         cartao(b,sel,cor);
         const F=arteHeroi({...aparencia(p),[tipo]:b.esp});
-        const pose=tipo==='construcao'?F.martelo[Math.floor(t*3+i)%2]:Math.floor(t+i*.4)%2?F.anda[Math.floor(t*5)%4]:F.ataca[Math.floor(t*5)%F.ataca.length];
+        const pose=F.martelo[Math.floor(t*3+i)%2];
         retrato(pose.n,b.x+5,b.y+(b.h-64)/2,64,cor,sel);
         letra(E.nome,87,b.y+8,sel?luz:cor,2);
         if(sel)letra(ehToque()?'Toque de novo':'Enter',321,b.y+11,luz,1,'d');
         else if(!ehToque())tecla(String(i+1),329,b.y+7);
-        const linhas=linhasEspecialidade(tipo,b.esp);
+        const linhas=linhasOficio(b.esp);
         blocos([[E.curto,UI.texto],[linhas[0],azul],[linhas[1],agua]],87,b.y+29,257,b.y+b.h-2);
       });
     } else {
@@ -348,22 +392,22 @@
           else{ret(x-2,y+11,5,5,'#324863');ret(x-1,y+12,3,3,noite);}
         }
         const bonus=a==='vigor'?tune.vigor_passo:Math.round(tune[a+'_passo']*100)+'%';
-        letra(efeitoAtributo(a,v)+(v<max?' · +'+bonus+' por ponto':' · máximo'),16,y+28,azul);
+        letra(efeitoAtributo(a,atributoHeroi(p,a))+(v<max?' · +'+bonus+' por ponto':' · máximo'),16,y+28,azul);
         botaoTela(b,'+',pode,!pode);
         if(!ehToque())letra(String(i+1),b.x+b.w-5,b.y+22,UI.fraco,1,'d');
       });
-      const C=fichaConstrucao(p),G=fichaGuerra(p),a=ataqueHeroi(p),m=TABELAS.HEROI.mestria,bx=fichaRaca(p).xp;
+      const C=fichaConstrucao(p),G=fichaGuerra(p),a=ataqueHeroi(p),m=TABELAS.HEROI.mestria;
       painel({x:8,y:353,w:344,h:230});
       letra('PERFIL',20,364,ouro);
-      const ataque=a.dardos?a.dardos+' dardos de '+um(a.dano):(G?ARMA[p.guerra]:'Martelo')+' · '+um(a.dano)+' de dano';
+      const ataque=(G?ARMA[p.guerra]:'Martelo')+' · '+danoPorAtaque(a)+' de dano';
       const linhas=[
         [fichaRaca(p).nome+' · '+linhaRaca(p.raca),UI.texto],
         [C?C.nome+' · '+C.curto:'Ofício disponível no nível 2.',C?UI.texto:azul],
         [G?G.nome+' · '+G.curto:'Classe disponível no nível 3.',G?UI.texto:azul],
-        [ataque+' a cada '+um(a.recarga)+' s · alcance '+um(a.alcance)+(a.ar?' · acerta voadores':''),agua],
+        [ataque+' a cada '+fmt(a.recarga)+' s · alcance '+fmt(a.alcance)+(a.ar?' · acerta voadores':''),agua],
         ['Vida '+vidaMaxHeroi()+' · passo '+um(passoHeroi())+' casas/s · torres +'+Math.round((multDanoTorres()/tune.dano_torres-1)*100)+'% de dano',agua],
         ...(G ? [[TECNICAS[p.guerra][0]+' a cada '+intervaloTecnica()+' ataques.',ouro]] : []),
-        [mestria(p)?'Mestria ativa nas duas especialidades.':'A mestria melhora as duas especialidades no nível '+m+'.',azul],
+        [G?'Mestria '+(mestria(p)?'ativa':'no nível '+m)+' · '+G.mestria:'O ofício e a classe melhoram no nível '+m+'.',azul],
       ];
       const y=blocos(linhas,20,380,320,496)+7;
       ret(20,y,320,1,UI.borda);
@@ -372,11 +416,9 @@
         ['Abate do herói ou torre · XP igual ao ouro do inimigo'+(tune.xp_abate!==1?' × '+um(tune.xp_abate):'')+'.',UI.texto],
         ['Onda · '+tune.xp_onda+' XP + '+tune.xp_onda_por_numero+' × número da onda.',UI.texto],
         ['Vitória · '+tune.xp_vitoria+' XP + '+tune.xp_vitoria_por_fase+' por fase após a primeira.',UI.texto],
-        ['Sair ou perder conserva '+Math.round(tune.xp_derrota*100)+'% do ganho.'+(bx&&bx!==1?' Raça +'+Math.round((bx-1)*100)+'%.':''),azul],
+        ['Sair ou perder conserva '+Math.round(tune.xp_derrota*100)+'% do ganho.',azul],
       ],20,y+26,320,574);
     }
-    botaoTela(bs.at(-2),'Voltar ao mapa');
-    botaoTela(bs.at(-1),armadoNovo?'Certeza?':'Novo herói',armadoNovo);
   };
 
   // Até nove atributos na ficha. Na troca, a diferença já leva em conta os dois conjuntos em jogo.

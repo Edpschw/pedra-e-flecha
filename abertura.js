@@ -333,7 +333,8 @@ function desenharTitulo(){
   const centro={alinhar:'c'};
   const est=perfil.estrelas.reduce((n,m)=>n+m,0);
   if(heroiCriado){
-    escrever(nomeHeroi(perfil)+'  ·  Nível '+nivelHeroi()+'  ·  '+est+' estrelas',180,444,UI.ouro,centro);
+    const nome=perfil.reescolherRaca?'Escolha uma nova raça':nomeHeroi(perfil);
+    escrever(nome+'  ·  Nível '+nivelHeroi()+'  ·  '+est+' estrelas',180,444,UI.ouro,centro);
   } else {
     escrever('ERGA AS TORRES  ·  DEFENDA O REINO',180,444,'#ffdca0',centro);
   }

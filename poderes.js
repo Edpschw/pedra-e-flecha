@@ -37,11 +37,25 @@ const TALENTOS = {
   alvorada: { nome: 'Segunda luz', nivel: 7, cor: '#ffe59b', texto: 'Uma vez por fase, sobreviva a um golpe fatal com 35% da vida e atordoe os inimigos próximos.' },
 };
 const TECNICAS = {
-  guerreiro: ['Ruptura', 'Um golpe circular fere e atordoa os inimigos terrestres em até 1,9 casa.'],
-  patrulheiro: ['Tiro duplo', 'Duas flechas extras perfuram a armadura do inimigo mais próximo do portão.'],
-  mago: ['Ressonância', 'Um pulso de energia causa dano em área e reduz o passo perto do alvo.'],
-  clerigo: ['Bálsamo', 'Cura o herói e cada torre pronta a até 3 casas dele.'],
+  barbaro: ['Fúria', 'Por 3 s, aumenta o dano em 40% e reduz em 25% o dano recebido.'],
+  bruxo: ['Toque vampírico', 'Drena a vida de um inimigo e recupera metade dos pontos drenados.'],
+  clerigo: ['Preservar a vida', 'Cura o herói e as torres prontas a até 3 casas dele.'],
+  druida: ['Constrição', 'Raízes ferem e prendem inimigos terrestres por 1,6 s. Chefes resistem em parte.'],
+  feiticeiro: ['Magia duplicada', 'Uma centelha com dano dobrado atinge outro inimigo ou repete o alvo se ele estiver só.'],
+  guerreiro: ['Surto de ação', 'Um golpe circular fere e atordoa os inimigos terrestres em até 1,9 casa.'],
+  ladino: ['Ataque furtivo', 'Um golpe extra ignora a armadura e causa o dobro do dano.'],
+  mago: ['Recuperação arcana', 'Recupera 5 de mana e emite um pulso de gelo que fere e desacelera os inimigos.'],
+  monge: ['Rajada de golpes', 'Desfere dois golpes extras e atordoa o alvo.'],
+  paladino: ['Destruição divina', 'Concede um escudo por 4 s e causa dano sagrado, maior contra mortos-vivos.'],
+  patrulheiro: ['Saraivada', 'Duas flechas extras perfuram a armadura do inimigo mais próximo do portão.'],
 };
+function descricaoTecnica(id, p) {
+  const texto = TECNICAS[id][1];
+  if (!mestria(p)) return texto;
+  if (id === 'barbaro') return texto.replace('40%', '65%');
+  if (id === 'ladino') return texto.replace('dobro', 'triplo');
+  return texto;
+}
 const ATALHOS_MAGIA = ['Q', 'E', 'R'];
 const MAGIAS_INICIAIS = ['cometa', 'geada', 'seiva'];
 function temTalento(id, p = perfil) { return p.talentos.includes(id); }
@@ -75,7 +89,7 @@ function resumoMagia(id) {
   })[id] || v + ' de dano';
 }
 function novaConjuracao() {
-  return { mana: manaMaxima(), recargas: {}, escudo: 0, escudoT: 0, vigor: 0, forja: 0, sintonia: 0,
+  return { mana: manaMaxima(), recargas: {}, escudo: 0, escudoT: 0, furia: 0, vigor: 0, forja: 0, sintonia: 0,
     halo: 0, pulsos: 0, renasceu: false, lacre: 0, lancamentos: 0, tecnicas: 0 };
 }
 function inimigosEm(x, y, raio) {
@@ -202,9 +216,9 @@ function atualizarPoderes(dt) {
   const m = state.arcano, h = state.heroi;
   m.mana = Math.min(manaMaxima(), m.mana + dt * regeneracaoMana());
   for (const id in m.recargas) m.recargas[id] = Math.max(0, m.recargas[id]-dt);
-  for (const k of ['escudoT','forja','vigor','sintonia','lacre']) m[k] = Math.max(0,m[k]-dt);
+  for (const k of ['escudoT','furia','forja','vigor','sintonia','lacre']) m[k] = Math.max(0,m[k]-dt);
   if (m.escudoT <= 0) m.escudo = 0;
-  if (h.morto) { m.pulsos = m.escudo = m.vigor = 0; return; }
+  if (h.morto) { m.pulsos = m.escudo = m.vigor = m.furia = 0; return; }
   if (m.pulsos && (m.halo -= dt) <= 0) {
     const v = valorMagia('halo'), perto = inimigosEm(h.x,h.y,2.5);
     for (const e of perto) magiaNoAlvo(e, v);
@@ -216,6 +230,7 @@ function atualizarPoderes(dt) {
 function danoAposProtecao(dano) {
   const m = state.arcano;
   if (temTalento('casca')) dano *= .85;
+  if (m.furia > 0) dano *= .75;
   const absorvido = Math.min(m.escudo,dano);
   m.escudo -= absorvido;
   if (absorvido) efeito('faisca',state.heroi.x,state.heroi.y-.4,{dur:.23});
@@ -240,8 +255,46 @@ function intervaloTecnica() { return temTalento('pericia') ? 3 : 4; }
 function ativarTecnica(h, alvoAtual, dano) {
   const tipo = perfil.guerra;
   if (!tipo || h.golpes % intervaloTecnica()) return;
-  state.arcano.tecnicas++;
-  if (tipo === 'guerreiro') {
+  const m = state.arcano, G = fichaGuerra(perfil);
+  const valor = chave => valorEsp(G, chave, perfil);
+  // O golpe normal pode ter abatido o alvo antes de a técnica começar.
+  const alcance = ataqueHeroi(perfil).alcance;
+  const vivo = alvoAtual.morto ? alvo(h.x, h.y, alcance+.4, G.ar) : alvoAtual;
+  m.tecnicas++;
+  if (tipo === 'barbaro') {
+    m.furia = 3;
+    marcaMagica('vigor',h.x,h.y,1.25);
+  } else if (tipo === 'bruxo' && vivo) {
+    const drenado = Math.min(vivo.vida, dano*1.5);
+    magiaNoAlvo(vivo,drenado);
+    h.vida = Math.min(vidaMaxHeroi(),h.vida+drenado/2);
+    efeito('sorver',vivo.x,vivo.y-.4,{dur:.45});
+    marcaMagica('eclipse',vivo.x,vivo.y,.9);
+  } else if (tipo === 'druida') {
+    const {x,y} = alvoAtual, raio = valor('raio');
+    for (const e of inimigosEm(x,y,raio)) if (!e.voa) {
+      lentificar(e,.01,1.6);
+      magiaNoAlvo(e,dano);
+    }
+    marcaMagica('seiva',x,y,raio);
+  } else if (tipo === 'feiticeiro' && vivo) {
+    const outro = inimigosEm(h.x,h.y,alcance).find(e=>e!==vivo) || vivo;
+    magiaNoAlvo(outro,2*dano);
+    efeito('raio',h.x,h.y,{dur:.32,pts:[[h.x,h.y-.5],[outro.x,outro.y-.4]],forte:true});
+    marcaMagica('cometa',outro.x,outro.y,.8);
+  } else if (tipo === 'ladino' && vivo) {
+    ferir(vivo,dano*valor('furtivo'),{heroi:true,perfura:true});
+    marcaMagica('fenda',vivo.x,vivo.y,.8);
+  } else if (tipo === 'monge' && vivo) {
+    atordoar(vivo,valor('atordoa'));
+    for (let i=0; i<2 && !vivo.morto; i++) ferir(vivo,dano,{heroi:true});
+    marcaMagica('pulso',vivo.x,vivo.y,.8);
+  } else if (tipo === 'paladino') {
+    if (vivo) magiaNoAlvo(vivo,dano*(TABELAS.INIMIGOS[vivo.tipo].mortoVivo ? 2.5 : 1.5));
+    m.escudo = Math.max(m.escudo,valor('protecao'));
+    m.escudoT = Math.max(m.escudoT,4);
+    marcaMagica('escudo',h.x,h.y,1);
+  } else if (tipo === 'guerreiro') {
     for (const e of inimigosEm(h.x,h.y,1.9)) if (!e.voa) {
       atordoar(e,.55); ferir(e,dano*.7,{heroi:true});
     }
@@ -251,6 +304,7 @@ function ativarTecnica(h, alvoAtual, dano) {
     if (e) { flechaDoHeroi(e,dano*.65); flechaDoHeroi(e,dano*.65); }
     marcaMagica('rajada',h.x,h.y,1);
   } else if (tipo === 'mago') {
+    m.mana = Math.min(manaMaxima(),m.mana+5);
     for (const e of inimigosEm(alvoAtual.x,alvoAtual.y,1.4)) {
       lentificar(e,.68,2); magiaNoAlvo(e,dano*1.6);
     }

@@ -2,19 +2,50 @@
 
 Tower defense com herói de RPG, em pé para o celular. Os monstros descem dos portais até o portão do castelo. Você ergue as torres que formam o labirinto e leva o herói pela trilha, onde ele luta sozinho. A campanha tem 39 ondas em 6 fases, cada uma com um chefe próprio. Depois de vencer uma fase, você pode continuar no modo sem fim.
 
-O herói evolui de uma fase para a outra. Abates, ondas e vitórias dão experiência. Se perder ou sair antes da vitória, você guarda metade da experiência da fase. Cada nível dá pontos de Força, Vigor, Agilidade e Engenho. No nível 2 o herói escolhe o ofício de construção (Pedreiro, Engenheiro ou Arquiteto), no 3 a classe de guerra (Guerreiro, Patrulheiro, Mago ou Clérigo) e no 5 ganha a mestria das duas. A figura dele muda conforme sobe, e ele fica guardado no navegador.
+O herói evolui de uma fase para a outra. Abates, ondas e vitórias dão experiência. Se perder ou sair antes da vitória, você guarda metade da experiência da fase. Cada nível dá dois pontos para distribuir entre Força, Vigor, Agilidade e Engenho.
+
+No **nível 2**, escolha o ofício de construção entre Pedreiro, Engenheiro e Arquiteto. No **nível 3**, abra **Evoluir** para comparar as 11 classes de guerra. Toque em cada retrato para conferir a arma, os alvos, o dano, o alcance, a recarga e a técnica. Apenas o botão **Escolher** ou a confirmação pelo teclado fixa a classe. O **nível 5** libera a mestria do ofício e da classe.
 
 Os monstros também deixam itens no chão, e o herói recolhe andando por cima. Há itens para 5 encaixes (arma, cabeça, corpo, pés e pescoço), em 4 raridades (Comum, Incomum, Raro e Épico). Os 45 modelos podem melhorar os atributos do herói, o dano das torres, a experiência, a mana e a potência mágica. Vencer a fase recolhe o que ficou no chão e abre um baú. Cada peça equipada aparece na figura do herói.
 
-[**Jogar Pedra e Flecha**](https://edpschw.github.io/pedra-e-flecha/)
+## Raças
 
-## Grimório e progressão
+Os traços e as técnicas adaptam ideias do *Livro do Jogador* da quinta edição à defesa em tempo real. O Orc usa como referência a resistência do Meio-Orc. Os valores, a duração dos efeitos e as regras de combate são próprios do jogo.
 
-Você pode escolher entre Humano, Anão, Elfo, Gnomo, Meio-orc, Dracano, Vulpino, Silvano, Nereida e Forjado. Veja a passiva e a aparência de cada um antes de começar. A raça permanece durante a campanha. Confirmar um novo herói substitui o progresso anterior.
+| Raça | Vantagem na campanha |
+| --- | --- |
+| Elfo | 15% a mais de velocidade e alcance. |
+| Anão | 25% a mais de vida e metade do dano do veneno da Hidra. |
+| Halfling | Ataca 12% mais rápido e evita o primeiro golpe que causaria dano em cada onda. |
+| Humano | Um ponto extra em cada atributo, além dos pontos disponíveis para distribuir. |
+| Orc | Causa 20% mais dano e resiste com 1 de vida a um golpe fatal por fase. O talento Segunda luz continua disponível para o próximo golpe fatal. |
+
+**Campanhas antigas** que usavam uma raça removida pedem uma nova escolha ao continuar. O jogo mantém experiência, atributos, ofício, classe, itens, magias, talentos, estrelas e recordes. Voltar sem confirmar preserva os dados antigos. Escolher **Novo herói** inicia outra campanha e substitui o progresso ao confirmar.
+
+## Classes e técnicas
+
+A técnica da classe se ativa a cada quatro ataques, ou a cada três com o talento Perícia. Danos e outros bônus já levam em conta a raça e o equipamento na tela de escolha.
+
+| Classe | Arma | Técnica | Mestria no nível 5 |
+| --- | --- | --- | --- |
+| Bárbaro | Machado | Fúria reduz o dano recebido e fortalece os ataques por 3 s. | Bônus de dano de 65%. |
+| Bruxo | Bastão | Toque vampírico drena vida e recupera metade dos pontos drenados. | Duas rajadas por ataque. |
+| Clérigo | Maça | Preservar a vida cura o herói e as torres próximas. | A aura acelera as torres em 35% e repara 8 de vida por segundo. |
+| Druida | Foice | Constrição enraíza e fere inimigos terrestres. | O raio das raízes aumenta para 2,3 casas. |
+| Feiticeiro | Varinha | Magia duplicada envia uma centelha extra que prefere outro alvo. | 13 de dano base por centelha. |
+| Guerreiro | Espada | Surto de ação atordoa e fere os inimigos ao redor. | Dois golpes por ataque. |
+| Ladino | Adaga | Ataque furtivo ignora a armadura no golpe extra. | O golpe extra causa o triplo do dano. |
+| Mago | Cajado | Recuperação arcana devolve 5 de mana e espalha gelo. | Cinco dardos por ataque. |
+| Monge | Bordão | Rajada de golpes ataca mais duas vezes e atordoa. | O atordoamento dura 1,2 s. |
+| Paladino | Malho | Destruição divina cria um escudo e causa dano maior contra mortos-vivos. | O escudo absorve 20 de dano. |
+| Patrulheiro | Arco | Saraivada dispara duas flechas que atravessam a armadura. | Até dois alvos por ataque normal. |
+
+## Grimório
 
 - **Magias**. No mapa ou entre ondas, selecione uma das 12 magias e toque no espaço onde quer prepará-la. Há três espaços. No campo, toque no ícone à esquerda para lançar. Cada magia usa mana e tem seu próprio tempo de recarga. O grimório pausa o combate e permite consultar as fichas durante uma onda.
 - **Talentos**. Há oito opções passivas. Você começa com Nascente e pode equipar um segundo talento a partir do nível 5. Por exemplo, Sintonia acelera as torres sempre que o herói lança uma magia.
-- **Técnicas**. A cada quatro ataques o Guerreiro usa Ruptura, o Patrulheiro dispara Tiro duplo, o Mago ativa Ressonância ou o Clérigo cura os aliados com Bálsamo. Com Perícia, a técnica ocorre a cada três ataques.
+- A aba **Talentos** mostra também a técnica automática da sua classe e quantos ataques ela exige.
+
 - **Bestiário**. Consulte as 18 fichas para ver os sinais de perigo e os pontos fracos. Experimente Geada seguida de Pulso do trovão. O dano de Pulso dobra contra alvos lentos. Durante o preparo de um especial, Pulso prioriza quem está preparando o ataque e o interrompe.
 
 ## Perseguição
@@ -54,6 +85,8 @@ Na abertura, toque em **Jogar** para criar um herói ou em **Continuar** para vo
 | Tela | Ações |
 | --- | --- |
 | Abertura | **Enter** ou **Espaço** para jogar ou continuar. **H** abre o guia e **Esc** o fecha. |
+| Raça | **1 a 5** ou setas para comparar. **Enter** ou **Espaço** confirma. |
+| Classe | **1 a 9**, **0** e **-** ou setas para comparar. **Enter** ou **Espaço** confirma a classe. |
 | Mapa | **↑** e **↓** ou **1 a 6** escolhem a fase. **Enter** joga, **H** abre a evolução, **G** abre o grimório e **I** abre os itens. |
 | Grimório | **1**, **2** e **3** escolhem a aba. As setas selecionam a ficha. **Q**, **E** ou **R** escolhem o espaço. **G** ou **Esc** fecha o livro. |
 | Campo | **Setas** ou **WASD** movem o herói. **1 a 6** escolhem a torre. Clique na casa para construir ou use **Espaço** para erguer à frente do herói. |
@@ -70,12 +103,10 @@ As animações de impacto de raio, gelo e fogo usam quatro folhas de sprites ger
 
 ## Teste local
 
-Na pasta do jogo, execute `python3 -m http.server 8768 --bind 127.0.0.1` e abra [a campanha local](http://127.0.0.1:8768/). Para experimentar todos os poderes sem gravar alterações, abra o [grimório de demonstração](http://127.0.0.1:8768/?scene=grimorio&nivel=8&classe=mago&oficio=pedreiro&abertas=6&raca=dracano&itens=8). No projeto de origem, rode `node evidence/teste-rpg.cjs` para testar as regras e a leitura dos perfis.
+Para jogar offline, abra o HTML autônomo. Se estiver usando o ZIP, extraia a pasta. Nela, execute `python3 -m http.server 8768 --bind 127.0.0.1` e abra [a campanha local](http://127.0.0.1:8768/). Para experimentar todos os poderes sem gravar alterações, abra o [grimório de demonstração](http://127.0.0.1:8768/?scene=grimorio&nivel=8&classe=mago&oficio=pedreiro&abertas=6&raca=halfling&itens=8). Também é possível [comparar as classes sem salvar](http://127.0.0.1:8768/?scene=evolucao&nivel=3&oficio=pedreiro&raca=halfling). No projeto de origem, rode `node evidence/teste-rpg.cjs` para testar as regras e a leitura dos perfis.
 
 ## Sobre
 
 - HTML e JavaScript puros, sem biblioteca, sem CDN e sem passo de build. Os sons são gerados no navegador.
-- A evolução do herói segue a estrutura de raça, classe e nível dos RPGs de mesa, com nomes genéricos de fantasia e arte própria.
 - A atualização preserva a campanha no mesmo navegador e endereço, usando a chave `pedra-e-flecha.heroi.v1`. Perfis antigos recebem Cometa, Geada, Seiva e Nascente. A cópia local tem armazenamento independente do site. `?novo=1` no fim do endereço apaga o herói guardado e começa outro.
-- Este repositório contém a cópia para publicação. O código-fonte, o brief e as evidências ficam em `game-studio-teste/prototypes/pedra-e-flecha/`, e esta cópia sai de `bash .claude/scripts/one-shot-share.sh prototypes/pedra-e-flecha` (a pasta `dist/`).
 - Ao mudar um script, suba o `?v=N` dele no `index.html`, para quem já abriu o jogo receber a versão nova.

@@ -33,12 +33,12 @@
 <canvas id="game" aria-label="Pedra e Flecha"></canvas>
 <canvas id="vale" aria-hidden="true"></canvas>
 <div id="girar">Gire o celular para jogar em pé.</div>
-<script src="config.js?v=6"></script>
+<script src="config.js?v=7"></script>
 <script src="fonte.js?v=1"></script>
-<script src="arte.js?v=6"></script>
+<script src="arte.js?v=7"></script>
 <script src="som.js?v=3"></script>
-<script src="poderes.js?v=1"></script>
-<script src="jogo.js?v=8"></script>
+<script src="poderes.js?v=2"></script>
+<script src="jogo.js?v=9"></script>
 <script>
 'use strict';
 // A tela do Pedra e Flecha cuida do passo fixo, da entrada e da interface de combate.
@@ -109,6 +109,7 @@ addEventListener('keydown', e => {
   startAudio();
   if (!e.repeat) { down.add(e.code); hit.add(e.code); }
   if (e.code.startsWith('Arrow') || TECLAS_HEROI.includes(e.code)) { usouTeclado = true; toqueVisto = false; }
+  else if (/^(Digit|Numpad|Minus$|Enter$)/.test(e.code)) toqueVisto = false;
   if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Backspace') e.preventDefault();
 });
 addEventListener('keyup', e => down.delete(e.code));
@@ -602,6 +603,13 @@ function sacoPx(x, y) {
   ctx.fillStyle = hexa('terra', 4); ctx.fillRect(x + 3, y + 4, 2, 2);
   ctx.fillStyle = hexa('ouro', 2); ctx.fillRect(x + 3, y + 3, 4, 1);
 }
+// Cada conjurador conserva no disparo as cores que carrega no traje.
+const DARDOS = {
+  bruxo: { rastro:'#b177ff', cor:'#e8aeff', luz:'176, 93, 255' },
+  druida: { rastro:'#76c882', cor:'#c5ff93', luz:'124, 255, 125' },
+  feiticeiro: { rastro:'#ff705e', cor:'#ffcd63', luz:'255, 117, 62' },
+  mago: { rastro:'#8e9bff', cor:'#9ef0ff', luz:'123, 184, 255' },
+};
 function desenharTiros() {
   for (const p of state.tiros) {
     const x = cxPx(p.x), y = cyPx(p.y);
@@ -625,7 +633,7 @@ function desenharTiros() {
     }
     if(p.k==='gelo'||p.k==='lanca'||p.k==='dardo'){
       ctx.globalAlpha=.55;
-      for(let i=1;i<5;i++)pontoPx(x-dx*i*3+Math.sin(state.t*29+i)*1.6,y-dy*i*3+Math.cos(i+state.t*18)*1.6,p.k==='dardo'?'#d998ff':'#bcf4ff');
+      for(let i=1;i<5;i++)pontoPx(x-dx*i*3+Math.sin(state.t*29+i)*1.6,y-dy*i*3+Math.cos(i+state.t*18)*1.6,p.k==='dardo'?DARDOS[p.classe].rastro:'#bcf4ff');
       ctx.globalAlpha=1;
     }
     if (p.k === 'flecha') {
@@ -643,9 +651,10 @@ function desenharTiros() {
       pontoPx(x, y, hexa('gelo', 4));
     } else if (p.k === 'lanca') {
       linhaPx(x - dx * 9, y - dy * 9, x, y, hexa('gelo', 2)); linhaPx(x - dx * 4, y - dy * 4, x, y, hexa('gelo', 4));
-    } else if (p.k === 'dardo') { // o dardo mágico: um cristal azul com rastro roxo
-      pontoPx(x - dx * 7, y - dy * 7, hexa('roxo', 2)); pontoPx(x - dx * 4, y - dy * 4, hexa('roxo', 3));
-      ctx.fillStyle = hexa('gelo', 3); ctx.fillRect(Math.round(x) - 1, Math.round(y), 3, 1); ctx.fillRect(Math.round(x), Math.round(y) - 1, 1, 3);
+    } else if (p.k === 'dardo') {
+      const tinta = DARDOS[p.classe];
+      pontoPx(x - dx * 7, y - dy * 7, tinta.rastro); pontoPx(x - dx * 4, y - dy * 4, tinta.cor);
+      ctx.fillStyle = tinta.cor; ctx.fillRect(Math.round(x) - 1, Math.round(y), 3, 1); ctx.fillRect(Math.round(x), Math.round(y) - 1, 1, 3);
       pontoPx(x, y, '#ffffff');
     }
   }
@@ -875,12 +884,12 @@ function desenharLuzes(t, emOnda, soAmbiente, m = MAPA) {
   if (!h.morto) {
     if (aparencia(perfil).nivel >= 5) halo(hx, hy - 10, 20, '255, 214, 120', 0.24 + 0.06 * Math.sin(t * 4));
     if (G && G.aura) halo(hx, hy, G.aura * TAM, '255, 230, 150', 0.09 + 0.03 * Math.sin(t * 2));
-    if (perfil.guerra === 'mago' && h.golpeT > 0) halo(hx + h.lado * 8, hy - 28, 14, '160, 140, 255', h.golpeT / 0.22 * 0.6);
+    if (DARDOS[perfil.guerra] && h.golpeT > 0) halo(hx + h.lado * 8, hy - 28, 14, DARDOS[perfil.guerra].luz, h.golpeT / 0.22 * 0.6);
   }
   for (const p of state.tiros) {
     const x = cxPx(p.x), y = cyPx(p.y);
     if (p.k === 'gelo' || p.k === 'lanca') halo(x, y, 8, '150, 210, 255', 0.5);
-    else if (p.k === 'dardo') halo(x, y, 7, '170, 150, 255', 0.6);
+    else if (p.k === 'dardo') halo(x, y, 7, DARDOS[p.classe].luz, 0.6);
     else if (p.k === 'pedra' && p.fogo) { const k = Math.min(1, p.t / p.dur); halo(x, y - 88 * k * (1 - k), 9, '255, 140, 50', 0.55); }
   }
   for (const e of state.efeitos) {
@@ -1325,48 +1334,41 @@ function fichaTorre(t, bs, hover, x, w) {
 /** Todos os efeitos da passiva, com os mesmos multiplicadores usados na partida. */
 function linhaRaca(id) {
   const r = TABELAS.HEROI.racas[id];
-  const efeitos = {
-    dano: 'Dano do herói', vida_heroi: 'Vida do herói', alcance: 'Alcance de ataque', ritmo: 'Ritmo de ataque', passo: 'Movimento',
-    xp: 'Experiência', custo: 'Custo de torres e evoluções', dano_torres: 'Dano das torres',
-    vida_torres: 'Vida das torres', alcance_torres: 'Alcance das torres', martelo: 'Velocidade de obra',
-  };
-  return Object.keys(efeitos).filter(k => r[k] != null).map(k => {
-    const pct = Math.round((r[k] - 1) * 100);
-    return efeitos[k] + ' ' + (pct > 0 ? '+' : '') + pct + '%';
-  }).join(' · ');
+  const pct = v => Math.round(Math.abs(v-1)*100) + '%';
+  switch (id) {
+    case 'elfo': return 'Movimento +' + pct(r.passo) + ' · Alcance +' + pct(r.alcance);
+    case 'anao': return 'Vida +' + pct(r.vida_heroi) + ' · Dano de veneno -' + pct(r.veneno);
+    case 'halfling': return 'Ritmo +' + pct(r.ritmo) + ' · Evita o primeiro golpe da onda';
+    case 'humano': return '+' + r.atributos + ' em cada um dos quatro atributos';
+    case 'orc': return 'Dano +' + pct(r.dano) + ' · Sobrevive a 1 golpe fatal por fase';
+  }
 }
-/** O que cada especialidade faz, com os números de config.js. */
-function linhasEspecialidade(tipo, id) {
-  const E = TABELAS.HEROI[tipo][id], pct = v => Math.round(Math.abs(v - 1) * 100) + '%', m = TABELAS.HEROI.mestria;
-  const dano = v => fmt(v * tune.dano_heroi);
+/** O que cada ofício faz, com os números de config.js. */
+function linhasOficio(id) {
+  const E = TABELAS.HEROI.construcao[id], pct = v => Math.round(Math.abs(v - 1) * 100) + '%', m = TABELAS.HEROI.mestria;
   switch (id) {
     case 'pedreiro': return [`Torres com +${pct(E.vida)} de vida. Conserta ${fmt(E.reparo)} de vida por s nas torres a até ${fmt(E.alcance)} casa dele.`,
       `Nível ${m}: +${pct(E.vida5)} de vida e ${fmt(E.reparo5)} por s.`];
     case 'engenheiro': return [`Torres alcançam ${pct(E.alcance_torres)} mais longe. Obras ${pct(E.martelo)} mais rápidas.`,
       `Nível ${m}: +${pct(E.alcance_torres5)} de alcance, obras ${pct(E.martelo5)} mais rápidas.`];
     case 'arquiteto': return [`Torres e evoluções ${pct(E.custo)} mais baratas; a ruína sai por menos também.`, `Nível ${m}: ${pct(E.custo5)} mais baratas.`];
-    case 'guerreiro': return [`Espada: dano ${dano(E.dano)} a cada ${fmt(E.recarga)} s, de perto. Segura ${E.segura} inimigo a mais.`,
-      `Nível ${m}: ${E.golpes5} golpes de cada vez.`];
-    case 'patrulheiro': return [`Arco: dano ${dano(E.dano)} a cada ${fmt(E.recarga)} s, alcance ${fmt(E.alcance)}. Acerta voadores.`,
-      `Nível ${m}: ${E.flechas5} flechas de cada vez.`];
-    case 'mago': return [`${E.dardos} dardos de ${dano(E.dano)} a cada ${fmt(E.recarga)} s, alcance ${fmt(E.alcance)}. Não erram, ignoram armadura e acertam voadores.`,
-      `Nível ${m}: ${E.dardos5} dardos.`];
-    case 'clerigo': return [`Maça: dano ${dano(E.dano)} de perto. Torres a até ${fmt(E.aura)} casas dele: +${Math.round(E.pressa * 100)}% de ritmo e ${fmt(E.cura)} de vida por s.`,
-      `Nível ${m}: +${Math.round(E.pressa5 * 100)}% e ${fmt(E.cura5)} por s.`];
   }
   return [];
 }
 function fichaHeroi(x, w) {
-  const h = state.heroi, p = perfil, vm = vidaMaxHeroi(), a = ataqueHeroi(p), G = fichaGuerra(p);
+  const h = state.heroi, p = perfil, vm = vidaMaxHeroi(), a = ataqueEmCampo(p), G = fichaGuerra(p);
   titulo(fichaRaca(p).nome + (G ? ' ' + G.nome : ''), x, UI.ouro, `nível ${nivelHeroi()}`);
   barra(x, INFO.y + 27, w, h.morto ? 0 : h.vida / vm, corVida(h.vida / vm));
   const linhas = [];
   linhas.push(h.morto ? [`Caído: volta no portão em ${Math.max(1, Math.ceil(h.renascerT))} s.`, UI.ruim] : [`Vida ${Math.ceil(h.vida)} de ${vm}`, UI.texto]);
   linhas.push([`${G ? G.nome : 'Martelo'}: dano ${um(a.dano)} a cada ${um(a.recarga)} s, alcance ${um(a.alcance)}` + (a.ar ? ', acerta voadores' : ''), UI.texto]);
   linhas.push([`Nesta fase: +${xpDaFase()} de experiência.`, UI.ouro]);
-  linhas.push([ATRIBUTOS.map(k => `${TABELAS.HEROI.atributos[k].nome} ${p[k]}`).join(' · '), UI.fraco]);
+  linhas.push([ATRIBUTOS.map(k => `${TABELAS.HEROI.atributos[k].nome} ${atributoHeroi(p,k)}`).join(' · '), UI.fraco]);
   const m = state.arcano;
-  if (G) linhas.push([TECNICAS[p.guerra][0] + ' · ' + h.golpes % intervaloTecnica() + '/' + intervaloTecnica() + ' ataques', UI.bom]);
+  if (G) {
+    const indicador = m.furia > 0 ? 'ativa por mais ' + um(m.furia) + ' s' : h.golpes % intervaloTecnica() + '/' + intervaloTecnica() + ' ataques';
+    linhas.push([TECNICAS[p.guerra][0] + ' · ' + indicador, UI.bom]);
+  }
   linhas.push(['Mana ' + Math.floor(m.mana) + '/' + manaMaxima() + (m.escudo > 0 ? ' · Escudo ' + Math.ceil(m.escudo) : ''), UI.gelo]);
   blocos(linhas, x, INFO.y + 33, w, INFO.y + INFO.h - 2);
 }
@@ -1527,24 +1529,26 @@ function cadeadoPx(x, y) {
 // ---- A escolha da raça: o começo de um herói novo -------------------------------------------------------
 const IDS_RACAS = Object.keys(TABELAS.HEROI.racas);
 const NIVEL_DA_FIGURA = [1, 2, 3, 4, 5].map(k => TABELAS.HEROI.arte.indexOf(k) + 1); // o nível em que cada figura aparece
-const RACAS_POR_PAGINA = 5;
-const MINIATURA_RACA = { primeira: 49, passo: 26 };
 let racaSel = IDS_RACAS.includes(params.get('raca')) ? params.get('raca') : 'humano';
 let racaTocada = '';
-function paginaRaca() { return Math.floor(IDS_RACAS.indexOf(racaSel) / RACAS_POR_PAGINA); }
 function cartoesRaca() {
-  const inicio = paginaRaca() * RACAS_POR_PAGINA;
-  const bs = IDS_RACAS.slice(inicio, inicio + RACAS_POR_PAGINA).map((id, i) =>
-    ({ id, indice: inicio + i, x: 8, y: 98 + i * 66, w: 344, h: 62 }));
-  for (let n = 0; n < 2; n++) bs.push({ id: 'pagina', n, x: 8 + n * 175, y: 47, w: 169, h: 44 });
+  const bs = IDS_RACAS.map((id, indice) => ({ id, indice, x: 8, y: 49 + indice * 76, w: 344, h: 71 }));
   if (heroiCriado) bs.push({ id: 'voltar', x: 262, y: 586, w: 90, h: 44 });
   bs.push(heroiCriado ? { id: 'comecar', x: 8, y: 586, w: 246, h: 44 } : { id: 'comecar', x: 40, y: 586, w: 280, h: 44 });
   return bs;
 }
-/** Um herói novo da raça escolhida: nível 1, sem estrelas, guardado no navegador. */
 function criarHeroi(raca) {
-  perfil = perfilNovo(raca); heroiCriado = true; salvarPerfil();
-  faseSel = 0; tocar('fanfarra'); irPara('mapa');
+  if (!IDS_RACAS.includes(raca)) return;
+  if (perfil.reescolherRaca) {
+    perfil.raca = raca;
+    delete perfil.reescolherRaca;
+    faseSel = faseInicial();
+  } else {
+    perfil = perfilNovo(raca);
+    faseSel = 0;
+  }
+  heroiCriado = true;
+  salvarPerfil(); tocar('fanfarra'); irPara('mapa');
 }
 function atualizarRaca(dt) {
   telaT += dt;
@@ -1554,22 +1558,21 @@ function atualizarRaca(dt) {
     racaTocada = '';
     tocar('clique');
   }
-  if (heroiCriado && pressed('Escape')) { racaTocada = ''; irPara('evolucao'); return; }
-  for (let k = 1; k <= n; k++) if (pressed('Digit' + (k % 10)) || pressed('Numpad' + (k % 10))) selecionar(k - 1);
-  const linha = (pressed('ArrowDown') ? 1 : 0) - (pressed('ArrowUp') ? 1 : 0);
-  const pagina = (pressed('ArrowRight') ? 1 : 0) - (pressed('ArrowLeft') ? 1 : 0);
-  if (pagina || linha) selecionar(IDS_RACAS.indexOf(racaSel) + pagina * RACAS_POR_PAGINA + linha);
+  function voltar() {
+    racaTocada = '';
+    irPara(perfil.reescolherRaca ? 'title' : 'evolucao');
+    tocar('clique');
+  }
+  if (heroiCriado && pressed('Escape')) return voltar();
+  for (let k = 1; k <= n; k++) if (pressed('Digit' + k) || pressed('Numpad' + k)) selecionar(k - 1);
+  const passo = Number(pressed('ArrowDown') || pressed('ArrowRight')) - Number(pressed('ArrowUp') || pressed('ArrowLeft'));
+  if (passo) selecionar(IDS_RACAS.indexOf(racaSel) + passo);
   let comeca = telaT > 0.25 && (pressed('Enter') || pressed('Space'));
   for (const c of cliques) {
     const b = cartoesRaca().find(b => dentroDe(b, c.x, c.y));
     if (!b) continue;
-    if (b.id === 'voltar') { racaTocada = ''; irPara('evolucao'); tocar('clique'); return; }
-    if (b.id === 'pagina') {
-      // Tocar no número troca o grupo. Tocar no retrato já marca a raça, sem confirmar.
-      const i = Math.round((c.x - b.x - MINIATURA_RACA.primeira) / MINIATURA_RACA.passo);
-      const linhaAlvo = i >= 0 && i < RACAS_POR_PAGINA ? i : IDS_RACAS.indexOf(racaSel) % RACAS_POR_PAGINA;
-      selecionar(b.n * RACAS_POR_PAGINA + linhaAlvo);
-    } else if (b.id === 'comecar' || (b.id === racaTocada && !heroiCriado && telaT > 0.4)) {
+    if (b.id === 'voltar') return voltar();
+    if (b.id === 'comecar' || (b.id === racaTocada && !heroiCriado && telaT > 0.4)) {
       comeca = true; break;
     } else {
       selecionar(b.indice); racaTocada = b.id;
@@ -1631,12 +1634,22 @@ function atualizarMapa(dt) {
 
 // ---- A evolução do herói: primeiro a especialidade pendente, depois os pontos de atributo -----------------
 let evoSel = '', armadoNovo = false, brilhoEvo = { id: '', ate: 0 };
-const ARMA = { guerreiro: 'Espada', patrulheiro: 'Arco', mago: 'Dardos', clerigo: 'Maça' }; // a arma de cada classe, no resumo
+const ARMA = Object.fromEntries(Object.entries(TABELAS.ITENS.armas).map(([id, [nome]]) => [id, nome]));
+const COLUNAS_CLASSE = 4, ATALHOS_CLASSE = '1234567890-';
 function botoesEvolucao() {
   const bs = [], tipo = escolhaPendente(perfil);
-  if (tipo) {
-    const ids = Object.keys(TABELAS.HEROI[tipo]), h = ids.length > 3 ? 94 : 112;
-    ids.forEach((id, i) => bs.push({ id: 'esp', tipo, esp: id, x: 8, y: 180 + i * (h + 6), w: 344, h }));
+  if (tipo === 'guerra') {
+    const ids = Object.keys(TABELAS.HEROI.guerra);
+    ids.forEach((esp, i) => {
+      const linha = Math.floor(i / COLUNAS_CLASSE), col = i % COLUNAS_CLASSE;
+      const naLinha = Math.min(COLUNAS_CLASSE, ids.length - linha * COLUNAS_CLASSE);
+      const x = 8 + Math.round((COLUNAS_CLASSE - naLinha) * 87 / 2) + col * 87;
+      bs.push({ id: 'esp', tipo, esp, x, y: 49 + linha * 77, w: 83, h: 72 });
+    });
+    bs.push({ id: 'confirmarClasse', x: 8, y: 532, w: 344, h: 49 });
+  } else if (tipo === 'construcao') {
+    Object.keys(TABELAS.HEROI.construcao).forEach((esp, i) =>
+      bs.push({ id: 'esp', tipo, esp, x: 8, y: 180 + i * 118, w: 344, h: 112 }));
   } else ATRIBUTOS.forEach((a, i) => bs.push({ id: 'attr', attr: a, x: 300, y: 160 + i * 48, w: 48, h: 36 }));
   bs.push({ id: 'mapa', x: 8, y: 592, w: 226, h: 40 });
   bs.push({ id: 'novo', x: 242, y: 592, w: 110, h: 40 });
@@ -1665,10 +1678,23 @@ function atualizarEvolucao(dt) {
   if (pressed('Escape') || pressed('KeyH')) { irPara('mapa'); return; }
   if (tipo) {
     const ids = Object.keys(TABELAS.HEROI[tipo]);
-    if (!ids.includes(evoSel)) evoSel = '';
-    for (let k = 1; k <= ids.length; k++) if (pressed('Digit' + k) || pressed('Numpad' + k)) { evoSel = ids[k - 1]; tocar('clique'); }
-    const passo = (pressed('ArrowDown') ? 1 : 0) - (pressed('ArrowUp') ? 1 : 0);
-    if (passo) { evoSel = ids[((evoSel ? ids.indexOf(evoSel) : -1) + passo + ids.length) % ids.length]; tocar('clique'); }
+    const classe = tipo === 'guerra', colunas = classe ? COLUNAS_CLASSE : 1;
+    if (!ids.includes(evoSel)) evoSel = classe ? ids[0] : '';
+    ids.forEach((id, i) => {
+      const k = ATALHOS_CLASSE[i];
+      if (k === '-' ? pressed('Minus') || pressed('NumpadSubtract') : pressed('Digit' + k) || pressed('Numpad' + k)) {
+        evoSel = id; tocar('clique');
+      }
+    });
+    const dx = (pressed('ArrowRight') ? 1 : 0) - (pressed('ArrowLeft') ? 1 : 0);
+    const dy = (pressed('ArrowDown') ? 1 : 0) - (pressed('ArrowUp') ? 1 : 0);
+    if (dx || dy) {
+      const i = ids.indexOf(evoSel), linhas = Math.ceil(ids.length / colunas);
+      const linha = (Math.floor(i / colunas) + dy + linhas) % linhas;
+      const alvo = i < 0 ? (dx + dy < 0 ? ids.length - 1 : 0) :
+        dx ? (i + dx + ids.length) % ids.length : Math.min(linha * colunas + i % colunas, ids.length - 1);
+      evoSel = ids[alvo]; tocar('clique');
+    }
     if (evoSel && telaT > 0.3 && (pressed('Enter') || pressed('Space'))) { confirmarEspecialidade(tipo, evoSel); return; }
   } else for (let k = 1; k <= ATRIBUTOS.length; k++) if (pressed('Digit' + k) || pressed('Numpad' + k)) subirAtributo(ATRIBUTOS[k - 1]);
   for (const c of cliques) {
@@ -1677,8 +1703,10 @@ function atualizarEvolucao(dt) {
     if (!b) continue;
     if (b.id === 'attr') subirAtributo(b.attr);
     else if (b.id === 'esp') {
-      if (evoSel === b.esp && telaT > 0.3) { confirmarEspecialidade(b.tipo, b.esp); return; }
+      if (tipo === 'construcao' && evoSel === b.esp && telaT > 0.3) { confirmarEspecialidade(b.tipo, b.esp); return; }
       evoSel = b.esp; tocar('clique');
+    } else if (b.id === 'confirmarClasse' && telaT > 0.3) {
+      confirmarEspecialidade(tipo, evoSel); return;
     } else if (b.id === 'mapa') { irPara('mapa'); tocar('clique'); return; }
     else if (b.id === 'novo') {
       if (!armadoNovo) { armadoNovo = true; tocar('clique'); continue; }
@@ -1713,6 +1741,17 @@ function desenharHerois() {
       ctx.drawImage(pose.n, 87 + i*46, y + (i === 5 ? 5 : 10));
     }
     escrever(I.conjuntos[traje].nome, 333, y+40, UI.ouro, { alinhar: 'c' });
+  });
+  escrever('CLASSES DE GUERRA', W/2, 349, UI.ouro, { escala: 2, alinhar: 'c' });
+  classes.forEach((guerra, i) => {
+    const x = 48 + i%4*88 + (i>=8 ? 44 : 0), y = 375 + Math.floor(i/4)*87;
+    const raca = IDS_RACAS[i%IDS_RACAS.length];
+    const A = arteHeroi({raca, nivel:4, guerra, construcao:oficios[i%oficios.length]});
+    const k = Math.floor(state.t*8+i*.5)%12;
+    const pose = k<4 ? A.ataca[k] : A.ciclo[k-4];
+    caixa(x-41,y,82,82,UI.fundo,UI.borda);
+    ctx.drawImage(pose.n,x-32,y+1,64,64);
+    escrever(H.guerra[guerra].nome,x,y+67,UI.texto,{alinhar:'c'});
   });
 }
 // ---- Os itens do herói: o equipamento em cima, a mochila embaixo -------------------------------------
@@ -1915,7 +1954,7 @@ const scenes = {
   title: {
     update() {
       if (!comandosCapa()) return;
-      if (heroiCriado) { faseSel = faseInicial(); irPara('mapa'); }
+      if (heroiCriado && !perfil.reescolherRaca) { faseSel = faseInicial(); irPara('mapa'); }
       else { racaSel = perfil.raca; irPara('raca'); }
     },
     draw() { desenharTitulo(); },
@@ -2018,11 +2057,11 @@ window.game = {
 
 </script>
 <script src="cenarios.js?v=1"></script>
-<script src="abertura.js?v=3"></script>
-<script src="personagens.js?v=3"></script>
-<script src="menus.js?v=2"></script>
+<script src="abertura.js?v=4"></script>
+<script src="personagens.js?v=4"></script>
+<script src="menus.js?v=3"></script>
 <script src="combate.js?v=1"></script>
-<script src="grimorio.js?v=2"></script>
+<script src="grimorio.js?v=3"></script>
 <script>
 'use strict';
 // ---- O começo: o herói guardado no navegador, um herói de teste no endereço, ou um novo ----------------------
@@ -2054,6 +2093,10 @@ faseSel = faseInicial();
 const faseUrl = Math.floor(Number(params.get('fase')) || 0);
 reset(faseUrl >= 1 ? faseUrl - 1 : faseSel);
 scene = params.get('scene') || 'title';
+if (perfil.reescolherRaca) {
+  racaSel = perfil.raca;
+  if (scene !== 'title') scene = 'raca';
+}
 if (scene === 'grimorio') abrirGrimorio('mapa');
 if (scene === 'itens') iniciarPosItens();
 if (scene === 'results' || scene === 'over') { // a tela do fim aberta direto: nada vai para o herói guardado

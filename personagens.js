@@ -59,6 +59,7 @@
       s.ret(x - 2, y, 5, 1, mat + '0');
       s.ret(x, y - 1, 2, 1, mat + '3');
       if (estilo) s.ret(x - 2, alto, 4, 1, estilo === 'botas' ? 'terra0' : mat + '3');
+      if (estilo === 'descalco') selo(s, x - 2, y - 2, 'pele', ['1tT21..', '2333332', '1221211']);
       if (estilo === 'grevas') s.ret(x - 1, alto - 1, 2, 2, 'ouro2');
     }
   }
@@ -66,139 +67,103 @@
     selo(s, x - 2, y - 2, rampa, ['.10.', '1320', '1220', '.10.']);
   }
 
-  // A cauda, a asa e as mechas respondem à passada mesmo quando elmo e capa cobrem a roupa.
-  function costasRaca(s, r, y, gesto) {
-    if (r === 'dracano') {
-      selo(s, 1, 9+y+gesto, 'escama', [
-        'B.........', '432.......', '.23321....', '.2123321..', '..21A3321.', '..2A122321',
-        '..211A1221', '.221112121', '.21..12211', 'A....12.11', '.....A....',
-      ]);
-      s.lin(4, 14+y+gesto, 10, 18+y, 'escama1');
-    } else if (r === 'vulpino') {
-      selo(s, 1, 13+gesto, 'raposa', [
-        '.W........', '.WW.......', '.WW4......', 'WWWW4.....', 'WW4W42....', '4424332...',
-        '23233321..', '132232221.', '.12222221.', '.122222221', '..11222221', '...0111121', '.....00011',
-      ]);
-    } else if (r === 'nereida') {
-      selo(s, 2, y+10+gesto, 'mare', [
-        '.......332', '......3432', '.....34321', '.....43211', '....34321.', '....3321..',
-        '...43321..', '...33211..', '...3211...', '....211...', '.43.221...', '43..321...',
-        '3..3321...', '233321....', '.2111.....',
-      ]);
-    } else if (r === 'forjado') {
-      // Chaminé rivetada e escórias incandescentes.
-      selo(s, 4, 8+y, 'liga', ['33332','40VV1','23321','.321.','.321.','.321.','.321.','43A32','32012','23221']);
-      s.px(5+gesto, 4+y-gesto, 'ouro3'); s.ret(6-gesto, 6+y-gesto, 1, 2, 'escama3');
-    }
+  // A manta presa à mochila e a faixa do pescoço acompanham a passada.
+  function mochilaHalfling(s, y, gesto) {
+    selo(s, 3, y+13+gesto, 'terra', [
+      '..11ttt1.', '.3422221.', '.33A3110.', '.3200000.', '.2211110.', '.1222110.', '..11110..',
+    ]);
+    selo(s, 3, y+10+gesto, 'folha', ['.32213322.', '4322132321', '1222112211', '.10010000.']);
+    selo(s, 1, y+15-gesto, 'verm', ['......23', '...23322', '23322211', '..2211..', '.21.....']);
   }
 
-  // As feições ficam abaixo da aba do elmo. A gema e os óculos do engenheiro ficam acima.
-  function rosto(s, r, y, pisca, gesto, alto) {
-    if (r === 'dracano') {
-      selo(s, 3, y+4, 'ouro', ['4........','331......','.3321....','..233221.','....12110','......000']);
-      selo(s, 8, y+9, 'escama', [
-        '32.1223333221...', '.323321233321...', '12332001AA211...', pisca?'..121322112331..':'..121324#A2331..',
-        pisca?'.221221101233321':'.22122A#01233321', '21..1212333321#1', '....1211W0000W1.', '.....012222221..', '.......000000...',
+  // O cabelo nas têmporas, as orelhas e as presas continuam visíveis sob o elmo.
+  function rosto(s, r, y, pisca, gesto) {
+    if (r === 'orc') {
+      selo(s, 5, y+8, 'folha', [
+        '3.................', '232..122223333321.', '.1322133222222221.', '..122100011220001.',
+        pisca?'...11122311222111.':'...11122#B123#B21.', '....A122222332221.', '....B12W2321122W2.',
+        '.....12WW1####WW1.', '.....12WE22322EW1.', '......1222222221..', '.......11111111...',
       ]);
-      if (alto) s.ret(7,y+7,1,2,'ouro4');
-    } else if (r === 'vulpino') {
-      const a = y+2+gesto;
-      selo(s, 6, a, 'raposa', ['0...............0','01.............10','022...........220','1242.........2421','12442.......24421','124421.....124421','122221.....122221','.1221.......1221.']);
-      selo(s, 9, y+9, 'raposa', [
-        '..13333333221.', '..23223333221.', '1223W332332W21', pisca?'12230032320021':'1223#W3232#W21',
-        pisca?'WW42443232444W':'WW42#43232#44W', '.WWWW432344WW.', '...WWWW##WW..', '.....44444...',
+      s.px(11, y+13, 'gelo3');
+      s.px(12, y+13, 'gelo4');
+      return;
+    }
+    if (r === 'halfling') {
+      selo(s, 10, y+9, 'pele', [
+        '...11222321.', '..1233333321', '23123#333#21', '12223#333#31', '.12V33323V2.', '...122tt221.', '....122221..',
       ]);
-    } else if (r === 'silvano') {
-      // Ramo bifurcado, brotos ao vento e máscara de casca.
-      selo(s, 3, y+4, 'folha', [
-        '...T.....', 'T..T.....', 'T..T.....', '.TTt.....', '...Tt....', '....TTt..', '.....tTTt',
+      if (pisca) { s.ret(14, y+11, 6, 1, 'pele3'); s.ret(14, y+12, 2, 1, 'terra0'); s.ret(19, y+12, 2, 1, 'terra0'); }
+      selo(s, 7, y+8, 'terra', [
+        '...231.231.....', '..242233220.231', '.130112011.2211', '.21021.....1.10',
+        '..01.1.......0.', '.231...........', '1211...........', '.10............',
       ]);
-      selo(s, 6, y+3, 'folha', ['..43.', '.432.', '321..']);
-      selo(s, 1, y+4+gesto, 'folha', ['432.', '3321', '.121']);
-      selo(s, 6, y+9, 'folha', [
-        '.432.2322133331', '432323322T22331', '.12232200020001', '..12120C40T0C40',
-        '.32112033020330', '.21.12T121T121.', '...3212T11121..', '...21.21tTt1...', '......1..t.....',
-      ]);
-      if (pisca) s.ret(13, y+12, 7, 2, 'folha0');
-      if (alto) selo(s, 3, y+8, 'verm', ['.3.', '3B2', '.2.']);
-    } else if (r === 'nereida') {
-      selo(s, 4, y+7+gesto, 'mare', [
-        '4.......', '.432....', '.234322.', '..233432', '43223332', '..123432', '.342322.', '...212..',
-      ]);
-      selo(s, 10, y+9, 'mare', [
-        '32232343321','34234333432','23134343342',pisca?'32131134311':'3213#4343#4',pisca?'23133333334':'2313#3333#4',
-        '321.2344432','B31..22221.','W21........',
-      ]);
-      selo(s, 8, y+7, 'verm', ['..3..','3.2.3','.2W2.', '..2..']);
-    } else if (r === 'forjado') {
-      selo(s, 9, y+9, 'liga', [
-        '..14433333321','4323221111121','3210000000001',pisca?'2A00RRRRRRR01':'2A00R4CC44R01',
-        '2110000000001','.114330303021','...2310101021','....12222221.',
-      ]);
-      s.px(10, y+11, 'ouro4');
-    } else if (r === 'meioorc') {
-      selo(s, 7, y+9, 'oliva', [
-        '3..12222333321.', '23233222222221.', '.1221111232210.', pisca?'..122222323221.':'..1222#2322#21.',
-        '...122W23322W2.', '...122W10001W2.', '...112W22222W1.', '....112222221..', '.....0000000...',
-      ]);
-      s.px(9, y+13, 'ouro3');
-    } else {
-      selo(s, 12, y+9, 'pele', ['012222221', '012333321', pisca?'012t222t1':'012#322#1', pisca?'012333331':'012#333#1', '.1223222.', '..11221..']);
-      if (r === 'humano') selo(s, 11, y+10, 'terra', ['12.......', '01.......', '01.......', '.012....1', '..1210011', '...01110.']);
-      if (r === 'anao') selo(s, 10, y+12, 'laranja', ['21.........1', '321.13311321', '.21321221120', '.1210101101.', '..21122111..', '..11A1A01...', '...20.10....']);
-      if (r === 'elfo') {
-        selo(s, 8, y+10, 'ouro', ['.2331', '23221', '3221.', '2321.', '231..', '31...', '21...', 'A....']);
-        selo(s, 4, y+8, 'pele', ['3........','233......','.22333...','..2113332','....21122','......22B']);
-        selo(s, 6+gesto, y+16, 'ouro', ['.12.', '.21.', '.12.', '.A..', '23..', '1...']);
-      }
-      if (r === 'gnomo') {
-        selo(s, 8, y+10, 'pele', ['3....','2332.', '.2122','..22B']);
-        seloBarba(s, y);
-        s.ret(16, y+12, 3, 2, 'cobre2'); s.px(16, y+12, 'cobre3');
-      }
+      selo(s, 11, y+15, 'verm', ['.233....12.', '23332222221', '.22B111110.', '..101.....']);
+      return;
+    }
+    selo(s, 12, y+9, 'pele', ['012222221', '012333321', pisca?'012t222t1':'012#322#1', pisca?'012333331':'012#333#1', '.1223222.', '..11221..']);
+    if (r === 'humano') selo(s, 11, y+10, 'terra', ['12.......', '01.......', '01.......', '.012....1', '..1210011', '...01110.']);
+    if (r === 'anao') selo(s, 10, y+12, 'laranja', ['21.........1', '321.13311321', '.21321221120', '.1210101101.', '..21122111..', '..11A1A01...', '...20.10....']);
+    if (r === 'elfo') {
+      selo(s, 8, y+10, 'ouro', ['.2331', '23221', '3221.', '2321.', '231..', '31...', '21...', 'A....']);
+      selo(s, 4, y+8, 'pele', ['3........','233......','.22333...','..2113332','....21122','......22B']);
+      selo(s, 6+gesto, y+16, 'ouro', ['.12.', '.21.', '.12.', '.A..', '23..', '1...']);
     }
   }
-  // As boinas dos aprendizes mantêm a faixa de obra entre os adornos de cada povo.
-  const boinas = {
-    humano: ['laranja', [
-      'F.............', 'IF..1221......', '.IF1233221....', '.2I33222221...',
-      '.12332222221..', '..1211111111..', '..1DDADDDDDD..', '.1233332222221',
+  // Silhuetas de aprendiz antes da escolha do ofício.
+  const adornos = {
+    elfo: ['folha', [
+      '.....43.......','...4331.......','..432.....32..','.432..333321..',
+      '..2243322211..','...322222211..','...ADDDDDDDD..','..33333222211.',
     ]],
     anao: ['cobre', [
       '......221.....','....233321....','...33222221...','..3222ABA221..',
       '..322ACFCA21..','..2211ABA111..','.ADDDDDADDDDA.', '.233333222221.',
     ]],
-    elfo: ['folha', [
-      '.....43.......','...4331.......','..432.....32..','.432..333321..',
-      '..2243322211..','...322222211..','...ADDDDDDDD..','..33333222211.',
+    halfling: ['terra', [
+      '....23..231...', '..2332213321..', '.3421223421231', '.2212302212311',
+      '13234222124221', '12112113121101', '.012102211001.',
     ]],
-    gnomo: ['verm', [
-      '......WW......', '......23......', '.....2321.....', '....233221....', '....232221....',
-      '...23322221...', '...23222221...', '..2332222221..', '..2222222211..', '.WEEWWWWWEEEEW',
+    humano: ['laranja', [
+      'F.............', 'IF..1221......', '.IF1233221....', '.2I33222221...',
+      '.12332222221..', '..1211111111..', '..1DDADDDDDD..', '.1233332222221',
     ]],
-    meioorc: ['verm', [
-      '.......23.....','......2332....','.....233221...','...23322221...',
-      '...23222111...', '..1111100001..', '..ADDDDDADDD1.', '.222221111110.',
+    orc: ['mare', [
+      '..231.........', '.34210........', '222111........', '11.AAA12......',
+      '0.103222221...', '.12231121121..', '.22111010011..', '.ADDAAAABAAAA.',
+      '11121122222221',
     ]],
-    dracano: ['escama', [
-      '....3...4.....','....32.43...B.', '...2333332.32.', '.423332233221.',
-      '.23222222321..','..2211111111..', '..ADDDDAADDD..', '..23333322211.',
+  };
+  // Cada peça termina na testa. O rosto e os acessórios da raça vêm por cima.
+  const chapeus = {
+    barbaro: ['cobre', [
+      '..W............W.', '..WW..23332...WW.', '..EW.23333221.WE.', '...EW32121221WE..',
+      '...1E111A1111E1..', '...233321233321..', '...121tttttt110..', '..121........01..',
     ]],
-    vulpino: ['raposa', [
-      '......3.......','......22.3....','.....33332....','...23333221...',
-      '...332222221..','..3222222221..','..1222333221..','..1DAAAADDD1..',
+    bruxo: ['roxo', [
+      '...3211..........', '..3412221........', '.3312222221......', '.21233332121.....',
+      '0112334A43221....', '01233A111A321....', '0123A1ttt1A21....', '012A1......A1....',
+      '0111.......11....', '121.........1....', '110.........0....',
     ]],
-    silvano: ['folha', [
-      '........34....','.....43.32....','.....33222334.','...4433322232.',
-      '..4332323332..','..3232323221..','..12ADDDAD21..','..23233222321.',
+    druida: ['folha', [
+      '..T..........T...', 'T.T..........T.T.', 'T4T..43..4...T4T.', '.TT.4323321..TT..',
+      '..TT13223221TT...', '..341123A32234...', '...3432AAA243....', '...1211111111....',
     ]],
-    nereida: ['mare', [
-      '....4.........','...43...43....','..432..432....','..34234322.32.',
-      '.43343212232..','.33222122121..','.222DAAWADD1..','.231123331221.',
+    feiticeiro: ['escama', [
+      '......3....4.....', '...4.32.4.32.....', '...323232321.....', '...13233321..3...',
+      '..133322222221...', '..22221111111....', '..111BAACAB11....', '..11001rA1001....',
     ]],
-    forjado: ['liga', [
-      '.....44443....','....3222231...','...322333221..','..4312IFFF21..',
-      '..3212IFII21..','..3211222211..','.ADDDDDADDDDA.','.433333332222.',
+    ladino: ['mare', [
+      '........21.......', '.....122221......', '....12233211.....', '...1223113211....',
+      '..12231..13211...', '..131..0000121...', '..210000000001...', '.121.............',
+      '.120.............', '.11..............', '010..............',
+    ]],
+    monge: ['pelo', [
+      '.....232.........', '....23211........', '....12110........', '....DAAAA221.....',
+      '...2332222221....', '...12221111111...', '..RRRVVVVVVVVR...', '..rRRRRRRAARRr...',
+    ]],
+    paladino: ['ouro', [
+      '......23B2.......', 'W....233432...W..', 'WW..2333W321.WW..', 'EWW.233IFI21WWE..',
+      '.EWW2323I221WE...', '..EW21122111E....', '...ABBBBABBBBA...', '...2111iA11111...',
     ]],
   };
   function cabeca(s, L, y, pisca, gesto) {
@@ -228,6 +193,14 @@
         if (alto && !elmo && g === 'guerreiro') selo(s, 9, Math.max(1, y), 'verm', ['..233221.', '.23211121', '22....1A1', '1......A.']);
       }
       if (elmo && elmo.r >= 2) seloGema(s, 16, y + 6, elmo.r === 3 ? 'ouro' : 'gelo');
+    } else if (chapeus[g]) {
+      const [mat, linhas] = chapeus[g];
+      selo(s, 8, Math.max(1, y+2), mat, linhas.slice(Math.max(0, -y-1)));
+      if (g === 'monge') {
+        s.lin(10, y+8, 5, y+10+gesto, 'verm2');
+        s.lin(10, y+9, 6, y+13+gesto, 'verm1');
+      }
+      if (alto) s.px(16, y+7, 'ouro4');
     } else if (g === 'mago') {
       // Em poses mais altas só se dobra a ponta. A aba nunca encobre os olhos.
       const chapeu = [
@@ -243,18 +216,15 @@
       ]);
     } else {
       if (!c) {
-        const [mat, linhas] = boinas[r] || boinas.humano;
+        const [mat, linhas] = adornos[r] || adornos.humano;
         selo(s, 8, Math.max(1, y+10-linhas.length), mat, linhas);
       } else selo(s, 9, y + 3, c === 'engenheiro' ? 'cobre' : 'ouro', [
         '.....132.....', '...1333211...', '..134232221..', '.13322322221.',
         '.13222322221.', '.12222322211.', '2333333333221', '1111111111110',
       ]);
     }
-    rosto(s, r, y, pisca, gesto, alto);
+    rosto(s, r, y, pisca, gesto);
     if (c === 'engenheiro') seloOculos(s, y);
-  }
-  function seloBarba(s, y) {
-    selo(s, 12, y + 13, 'osso', ['22.....22', '1233.3321', '.1222221.', '..23221..', '...12....']);
   }
   function seloOculos(s, y) {
     selo(s, 11, y + 5, 'cobre', ['..000.000.', '00F310F310', '.0Ii10Ii10', '..000.000.']);
@@ -263,9 +233,14 @@
     selo(s, x - 1, y - 1, rampa, ['.3.', '341', '.1.']);
   }
 
+  const materialArma = {
+    bruxo: 'roxo', clerigo: 'ouro', druida: 'osso', feiticeiro: 'escama',
+    ladino: 'mare', mago: 'gelo', monge: 'cobre', paladino: 'ouro',
+  };
+
   function ferramenta(s, L, y, q, atacar, obra) {
     const g = obra ? '' : L.guerra, arma = L.eq.arma;
-    const mat = arma ? rampaEquipamento('arma', arma) : g === 'mago' ? 'gelo' : g === 'clerigo' ? 'ouro' : 'pedra';
+    const mat = arma ? rampaEquipamento('arma', arma) : (materialArma[g] || 'pedra');
     const mao = L.construcao === 'pedreiro' ? 'terra' : (RACA_ARTE[L.raca] || RACA_ARTE.humano).pele;
     const f = atacar + 1; // 0 em repouso, 1 a 4 no golpe
     const ax = [23, 22, 24, 24, 23][f], ay = 18 + Math.min(y, 2) + [ombro[q], -2, 0, 1, 0][f];
@@ -282,11 +257,52 @@
         s.px(x, ay + k * 9, 'ouro3');
       }
       if (f === 1) { s.lin(corda, ay, 29, ay, 'osso2'); s.px(30, ay, 'osso3'); }
+    } else if (g === 'bruxo' || g === 'druida') {
+      const x = ax + (f === 2 ? 3 : 2), y0 = Math.max(5, ay - 10);
+      s.lin(ax-1, ay+6, x-1, y0, 'terra1');
+      s.lin(ax, ay+6, x, y0, 'terra3');
+      if (g === 'bruxo') {
+        selo(s, x-3, y0-4, mat, ['..B....', '.A.....', 'B..3..B', 'A.342.A', 'A..1..A', '.A...A.', '..AAA..', '...D...']);
+        // A energia se concentra no centro da lua e se abre no disparo.
+        if (f === 1) selo(s, x-1, y0-3, 'roxo', ['.3.', '343', '.4.']);
+        if (f === 2) selo(s, x-2, y0-4, 'roxo', ['..3..4','..4.3.','3.F3..','4FF443','..4...','..3..3']);
+        if (f === 3) { s.px(x+3, y0-4, 'roxo4'); s.px(x-2, y0-2, 'roxo3'); }
+      } else {
+        selo(s, x-4, y0-3, mat, ['..44321.', '.43..231', '4.....32', '......21', '.....32.', '...A21..', '..GAD...']);
+        // Brotos sobem pela foice e soltam folhas quando os espinhos partem.
+        if (f === 1) selo(s, x-3, y0, 'folha', ['43...','232..','.12.3','..23.']);
+        if (f === 2) selo(s, x-3, y0-4, 'folha', ['4....34','....23.','..4.1..','.332...','..12..4','..2....']);
+        if (f === 3) selo(s, x, y0-5, 'folha', ['...43','...2.','4....','.....','....3']);
+      }
+    } else if (g === 'feiticeiro') {
+      const x = ax+[2,1,4,4,3][f], y0 = ay+[-8,-8,-6,-3,-7][f];
+      s.lin(ax, ay, x, y0, mat+'3'); s.lin(ax+1, ay, x+1, y0, mat+'1');
+      selo(s, x-2, y0-2, mat, ['..B..', '.A3A.', 'B3C3B', '.A2A.', '..A..']);
+      if (f === 1 || f === 2) {
+        s.px(x+2, y0-3, 'escama4'); s.px(x-3, y0-2, 'escama3'); s.px(x+2, y0+3, 'ouro4');
+      }
+    } else if (g === 'monge') {
+      const dx = [2, 1, 5, 6, 4][f], dy = [-11, -10, -7, 0, -8][f];
+      const x = ax+dx, y0 = ay+dy, bx = ax-dx, by = Math.min(29, ay-dy);
+      const h = dy === 0 ? 0 : 1, v = dy === 0 ? -1 : 0;
+      s.lin(bx, by, x, y0, 'terra1'); s.lin(bx-h, by-v, x-h, y0-v, 'terra4');
+      for (const [u, w, d] of [[x, y0, 1], [bx, by, -1]]) {
+        s.ret(u-1, w-1, 2, 2, mat+'2'); s.px(u-1, w-1, tomItem(mat, 4));
+        const a = u-d*Math.round(dx/4), b = w-d*Math.round(dy/4);
+        s.lin(a, b, a-h, b-v, 'ouro3');
+      }
+    } else if (g === 'ladino') {
+      const x = ax+[5,3,6,6,5][f], y0 = ay+[-5,-7,-2,2,-4][f];
+      const h = f===2 || f===3 ? 0 : 1;
+      s.lin(ax, ay, x, y0, mat+'2');
+      s.lin(ax-h, ay-1, x, y0-1, tomItem(mat, 4));
+      s.lin(ax+1-h, ay-2, ax+1+h, ay, 'ouro2');
+      s.px(x, y0-1, 'gelo4');
     } else if (g === 'mago') {
       const x = ax + (f === 2 ? 3 : 1), y0 = Math.max(4, ay - 11);
       s.lin(22, 27, x, y0, 'terra1'); s.lin(23, 27, x + 1, y0, 'terra3');
       selo(s, x - 3, y0 - 3, mat, ['...3...', '..342..', 'B.432.B', 'A.322.A', '.A11.A.', '..AAA..', '...D...']);
-      if (f) { s.px(x + 4, y0 - 3, 'gelo4'); s.px(x - 3, y0 - 4, 'ouro4'); }
+      if (f) { s.px(Math.min(30, x + 4), y0 - 3, 'gelo4'); s.px(x - 3, Math.max(1, y0 - 4), 'ouro4'); }
     } else {
       const espada = g === 'guerreiro', maca = g === 'clerigo';
       const dx = [2, 1, 6, 6, 4][f], dy = [-9, -10, -5, 2, -6][f];
@@ -304,7 +320,13 @@
       } else {
         s.lin(ax, ay, Math.min(x,28), y0, 'terra3'); s.lin(ax + 1, ay + 1, Math.min(x+1,29), y0, 'terra1');
         const xc = Math.min(27, x);
-        if (maca) selo(s, xc - 3, y0 - 3, mat, ['...4...', '.23431.', '1343321', 'A33221A', '.22211.', '..1A1..']);
+        if (g === 'barbaro') {
+          if (dy >= 0) selo(s, xc-3, y0-3, mat, ['..321..', '..221..', '...A...', '.AAAAD.', '.43221.', '4322211', '4333332', '4.....3']);
+          else selo(s, xc-3, y0-3, mat, ['......4', '...A.43', '.32A432', '.32A321', '...D231', '.....32', '......3']);
+        } else if (g === 'paladino') {
+          if (dy >= 0) selo(s, xc-2, y0-4, mat, ['.AAAA.', 'B4321A', 'A3221D', 'A2WW1D', 'ABFIBA', 'A2WW1D', 'A3221D', 'B3211A', '.AAAA.']);
+          else selo(s, xc-4, y0-3, mat, ['.BBAABB.', 'B433333A', 'A32WWW2D', 'A22IFI1D', 'A11WWW1D', '.AADDAA.']);
+        } else if (maca) selo(s, xc - 3, y0 - 3, mat, ['...4...', '.23431.', '1343321', 'A33221A', '.22211.', '..1A1..']);
         else if (dy >= 0) selo(s, xc - 1, y0 - 3, mat, ['.43.', '4321', '3321', 'A11D', '4321', '3321', '.21.']);
         else seloMartelo(s, xc, y0, mat, pesada || L.construcao === 'pedreiro');
       }
@@ -333,12 +355,15 @@
     if (c === 'arquiteto') {
       s.lin(8, 10+y, 13, 23+y, 'gelo2'); s.lin(9, 10+y, 14, 23+y, 'gelo3'); s.ret(7, 9+y, 3, 2, 'osso3');
     }
-    costasRaca(s, L.raca, y, gesto);
+    const pequeno = L.raca === 'halfling';
+    if (pequeno) mochilaHalfling(s, y, gesto);
     const bota = eq.botas?.base;
-    passos(s, q, 16, 3, 28, 22 + R.dy, eq.botas ? rampaEquipamento('botas', eq.botas) : 'terra',
-      bota?.startsWith('grevas') ? 'grevas' : bota, parado || ataque >= 0);
+    const estilo = bota?.startsWith('grevas') ? 'grevas' : bota;
+    passos(s, q, 16, pequeno ? 4 : 3, pequeno ? 29 : 28, 22 + R.dy,
+      eq.botas ? rampaEquipamento('botas', eq.botas) : 'terra',
+      pequeno && !bota ? 'descalco' : estilo, parado || ataque >= 0);
     bola(s, 16, 19+y, R.larg+1, 5.5, mat, tom);
-    if (g === 'mago' || g === 'clerigo') {
+    if (['mago','clerigo','druida','bruxo','feiticeiro','monge'].includes(g)) {
       s.poli([[11, 18+y], [21, 18+y], [24, 26], [9, 26]], mat+tom);
       s.lin(10, 25, 22, 25, dourado ? 'ouro3' : 'ouro1'); s.lin(19, 18+y, 19, 24, 'ouro2');
     } else if (!g && c !== 'arquiteto') {
@@ -348,17 +373,39 @@
     if (comCapa && g === 'guerreiro') bola(s, 16, 18+y, 5.5, 4, 'pedra', 3);
     if (g === 'patrulheiro' || g === 'guerreiro') s.lin(12, 15+y, 19, 22+y, 'terra1');
     if (eq.armadura) corpoItem(s, eq.armadura, y, R.larg+1);
+    if (g === 'monge' || g === 'barbaro' || g === 'ladino') {
+      const tira = g === 'monge' ? 'verm' : g === 'ladino' ? 'mare' : 'terra';
+      s.lin(12, 15+y, 19, 21+y, tira+'1'); s.lin(12, 16+y, 19, 22+y, tira+'2');
+    }
     const f = Math.min(24, 21+y);
     s.ret(10, f, 12, 2, 'terra0'); s.ret(15, f, 3, 2, 'ouro2'); s.px(15, f, 'ouro4');
     if (g === 'clerigo') s.ret(16, 17+y, 1, 3, 'ouro2');
     if (c === 'engenheiro') s.px(11, f, 'cobre3');
     if (c === 'pedreiro' && !g) selo(s, 5, 12+y, 'pedra', ['.444443.', '43333221', '32232221', '22222221', '11111110']);
     const br = 18+y-ombro[q];
-    ombreira(s, 10, br, eq.armadura ? rampaEquipamento('armadura', eq.armadura) : comCapa ? 'pedra' : mat, dourado);
+    const placa = eq.armadura ? rampaEquipamento('armadura', eq.armadura) : comCapa ? 'pedra' : mat;
+    if (L.raca === 'orc') {
+      const liga = eq.armadura ? placa : 'mare';
+      selo(s, 3, br-6, liga, [
+        'W.........','EW..A.....','.EW43221..','.A433332A.', 'A43222221D',
+        'A321BB121D', '.A21AA110D', '..DAAAAAD.',
+      ]);
+      selo(s, 19, 12+y, liga, ['.....W', '...AWE', '..32E.', '.2321.', '12221D', '.AAAD.']);
+    } else ombreira(s, 10, br, placa, dourado);
     braco(s, 9, br+3, c === 'pedreiro' ? 'terra' : R.pele);
     if (g === 'guerreiro') selo(s, 4, br-3, 'verm', [
       '..AAAAA..', 'AA33322AA', 'A322A221D', 'A22ABA21D', 'A2ABBBA1D', '.A21A11D.', '..A111D..', '...AAD...',
     ]);
+    if (g === 'paladino') selo(s, 4, br-2, 'gelo', [
+      '...BAA...', '..A333A..', 'BA32W21AD', 'A22WWW11D', 'A2WWBWW1D', 'A12WWW11D', '.A11W10D.', '..A110D..', '...AAD...',
+    ]);
+    if (g === 'barbaro') selo(s, 5, br-4, 'osso', ['...3233.', '.3322322', '32212121', '21.12.1.', '1...1...']);
+    if (g === 'ladino') selo(s, 5, br+1, 'mare', ['4.....', '34....', '.32B..', '..B3..', '.B..1.']);
+    if (g === 'druida') selo(s, 6, br-4, 'folha', ['...4.3.', '4.3332.', '3432311', '.232221', '..211..']);
+    if (g === 'bruxo' || g === 'feiticeiro') {
+      const magia = g === 'bruxo' ? 'roxo' : 'escama';
+      selo(s, 3, br-3+gesto, magia, ['..3..', '3.42.', '23432', '14321', '.111.']);
+    }
     cabeca(s, L, y, parado && q === 2, gesto);
     if (eq.amuleto) {
       const gema = rampaEquipamento('amuleto', eq.amuleto);
